@@ -255,7 +255,7 @@ def main():
         shutil.rmtree(tmp, ignore_errors=True); progress(running=False)
     size = sum(os.path.getsize(f) for f in todo)
     print(f"{len(todo)} clips ({len(files) - len(todo)} already tagged): {size / 1e6:.0f} MB of footage → "
-          f"{sent['bytes'] / 1e6:.1f} MB {'to send' if o.dry else 'sent'}, {time.time() - t_start:.0f} s"
+          f"{sent['bytes'] / 1e6:.1f} MB {'to send' if o.dry else 'of small copies, nothing sent' if o.tagger == 'none' else 'sent'}, {time.time() - t_start:.0f} s"
           + (f", {sent['tokens']:,} tokens" if sent['tokens'] else ''))
     if not o.dry:
         n = {d: sum(1 for x in names if tags.get(x, {}).get('decision') == d) for d in ('keep', 'review', 'drop')}

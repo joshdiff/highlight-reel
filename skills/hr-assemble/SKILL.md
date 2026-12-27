@@ -45,6 +45,8 @@ Steps 2-5 and 7 also apply to the two files from `goals_timeline.py` (add `--par
 
 Pick the points from frames of the small copies: one per second, five per second from the last pass to the net. Use as few as pass (aim for 12 or fewer per goal), because the person adjusts these keyframes by hand. Check test crops at the last pass, the shot, the ball in the net and the scorer afterwards. List every moment where player and ball can't both fit.
 
+**Softer screams near the camera:** `python3 $S/soften.py <the goals' original clips> --out <reel folder>/sound` writes a full-length `_soft.wav` per clip and lists each scream it lowered. On both timelines, put each WAV on audio track 2 ("Softened") at the same source range and position as its clip, link it to that clip, and disable audio track 1 ("Original"). Switching the two tracks brings the original back. Compare the levels before and after around each goal and celebration, and list what was treated and what still stands out ("still stands out" = it overlaps too much to separate). A person has to judge it by ear.
+
 **Leave one wide and one vertical timeline**, named `<title> wide` and `<title> vertical`, and open the project on the wide one. Before the first import, list the timelines that are already there. Note the ID of every one this run creates, including the `_archived` copies the tools make. When both final timelines pass step 7, delete this run's other timelines by ID. Never delete one that was there before, or one the person has opened to work on or changed: list it instead. In a later run, use " v2" and leave the older pair alone.
 
 ## Done when

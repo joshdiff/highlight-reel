@@ -83,6 +83,8 @@ def all_(kind):
 PLAYER_TEMPLATE = {
     'name': None, 'nickname': None, 'grad_year': None, 'sport': None, 'client_id': None,
     'lower_third': {'line1': None, 'line2': None},
+    'contact': {'email': None, 'phone': None, 'on_reel': False},      # private: on this computer only. Goes on the player's own
+                                                                    # reel only when on_reel is true; never in a team video or a model's prompt
     'appearance': {'hair': None, 'skin_tone': None, 'build': None, 'height': None, 'footwear': None,
                    'accessories': [], 'other': []},
     'teams': [], 'decoys': [], 'notes': [], 'flags': [], 'feedback': [],

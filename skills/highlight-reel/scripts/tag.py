@@ -42,6 +42,8 @@ SCHEMA = {'type': 'object', 'required': ['visible', 'moments'], 'properties': {
         'number': {'type': 'string', 'description': 'shirt number of whoever makes the play, empty if you cannot read it'},
         'start': {'type': 'number', 'description': 'seconds from the start of this video'},
         'end': {'type': 'number', 'description': 'seconds from the start of this video'},
+        'assist_start': {'type': 'number', 'description': 'goals only: when the assisting player starts the pass, if it is in this video'},
+        'celebration_end': {'type': 'number', 'description': 'goals only: when the celebration or high fives end, if they are in this video'},
         'confidence': {'type': 'number', 'description': '0 to 1: that this is the described player or team doing this'},
         'sure': {'type': 'number', 'description': '0 to 1: that this kind of play really happens, whoever makes it'},
         'evidence': {'type': 'string', 'description': 'what identifies the player or team, and the action, one sentence'}}}}}}
@@ -125,6 +127,20 @@ def who(visible, m, cutoff):
     return 'player' if m['involved'] == 'yes' and m['confidence'] >= cutoff else 'maybe'
 
 
+GOAL_EDGES = ('assist_start', 'celebration_end')
+
+
+def whole_goal(g, moments):
+    """Stretch a goal over its assist and celebration, also when the model listed those as plays of their own."""
+    for m in moments:
+        if m.get('team') == g.get('team'):
+            if m['action'] == 'assist' and m['start'] <= g['start'] <= m['end'] + 5:
+                g['assist_start'] = min(m['start'], g.get('assist_start', m['start']))
+            if m['action'] == 'celebration' and g['start'] <= m['start'] <= g['end'] + 10:
+                g['celebration_end'] = max(m['end'], g.get('celebration_end', 0))
+    g['start'] = min(g['start'], g.get('assist_start', g['start'])); g['end'] = max(g['end'], g.get('celebration_end', 0))
+
+
 def combine(parts, dur, cutoff, plays=setup.PLAYS):
     """One record per file from its chunks' answers. A play seen by two chunks is kept once (surer answer)."""
     moments = []
@@ -132,14 +148,24 @@ def combine(parts, dur, cutoff, plays=setup.PLAYS):
         for m in found:
             s = min(max(0.0, float(m['start'])), length); e = min(max(s, float(m['end'])), length)
             m = {**m, 'start': round(t0 + s, 2), 'end': round(min(dur, t0 + e), 2)}
+            for k in GOAL_EDGES:
+                v = m.pop(k, None)
+                if v is not None and m['action'] == 'goal':
+                    m[k] = round(t0 + min(max(0.0, float(v)), length), 2)
             m['decision'] = decide(visible, m, cutoff, plays); m['who'] = who(visible, m, cutoff)
             twin = next((x for x in moments if min(x['end'], m['end']) - max(x['start'], m['start'])
                          > 0.5 * min(x['end'] - x['start'], m['end'] - m['start'])
                          and x['action'] == m['action']), None)
             if twin is None:
                 moments.append(m)
-            elif (m['confidence'], m.get('sure', 0)) > (twin['confidence'], twin.get('sure', 0)):
-                moments[moments.index(twin)] = m
+            else:
+                best = m if (m['confidence'], m.get('sure', 0)) > (twin['confidence'], twin.get('sure', 0)) else twin
+                if m['action'] == 'goal':            # one chunk can hold the assist, the next the celebration
+                    best = {**twin, **m, **best, 'start': min(twin['start'], m['start']), 'end': max(twin['end'], m['end'])}
+                moments[moments.index(twin)] = best
+    for g in moments:
+        if g['action'] == 'goal':
+            whole_goal(g, moments)
     moments.sort(key=lambda m: m['start'])
     visible = any(p[2] for p in parts)
     rank = {'keep': 2, 'review': 1, 'drop': 0}
@@ -256,7 +282,7 @@ def main():
                     continue
                 ordered = sorted(parts[f], key=lambda x: x[0])
                 tags[name] = {**combine(ordered, durs[f], o.min_confidence, s['plays']), 'path': os.path.abspath(f), 'tagger': o.tagger,
-                              'duration': round(durs[f], 3), 'stamp': stamp(f)}
+                              'duration': round(durs[f], 3), 'recorded': sigs[f]['recorded'], 'stamp': stamp(f)}
                 if o.keep:
                     tags[name]['proxies'] = [{'file': p[4], 'at': p[0], 'length': round(p[1], 3)} for p in ordered]
                 save(out, tags); progress(f, stage='done')

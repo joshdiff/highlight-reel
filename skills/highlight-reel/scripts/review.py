@@ -16,7 +16,8 @@ Everything is kept in $HR_HOME/review/<folder>-<id>/ :
   review.json   your choices            written here only, on every click: tagging again can't change them
   picks.json    the result, written by "Finish review": approved plays in order, each with its full original clip and a suggested trim, plus
                 the undecided ones under "maybe", and the whole game's plays under "game" (also in
-                plays.csv, for a spreadsheet). "goals" = our approved goals, all of them; goals_timeline.py puts them
+                plays.csv, for a spreadsheet). "goals" = our approved goals, all of them, from assist to celebration;
+                goals_timeline.py puts them
                 in Resolve timelines"""
 import csv, hashlib, json, os, re, signal, subprocess, sys, threading, time, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -34,6 +35,36 @@ IN_REEL = ('approved', 'must')
 def near(p, q, gap=3):
     """Plays of the same clip that overlap or lie at most gap seconds apart."""
     return p['clip'] == q['clip'] and min(p['end'], q['end']) - max(p['start'], q['start']) >= -gap
+
+
+EDGE_S = 1.5                    # a goal this close to the start or end of its clip may go on in the clip beside it
+BUILD_UP = ('assist', 'pass', 'cross', 'shot', 'dribble', 'header', 'interception', 'tackle')
+
+
+def goal_parts(p, tags):
+    """(parts, missing) of one goal, assist to celebration. Short clips can split a goal, so the clip recorded just before
+    or after is joined when the goal touches that edge and the model saw the build-up or the celebration there.
+    missing: 'assist', 'celebration', for a person to check; empty when the model wasn't asked."""
+    t = tags.get(p['clip'], {}); clips = sorted((x for x in tags.items() if x[1].get('recorded')), key=lambda x: (x[1]['recorded'], x[0]))
+    at = next((i for i, (c, _) in enumerate(clips) if c == p['clip']), None)
+    part = lambda clip, x, a, b: {'clip': clip, 'path': x['path'], 'start': a, 'end': b, 'main': False,
+                                  'proxy': max(x['proxies'], key=lambda q: min(q['at'] + q['length'], b) - max(q['at'], a))}
+    parts = [{**{k: p[k] for k in ('clip', 'path', 'start', 'end', 'proxy')}, 'main': True}]
+    has = {'assist': p.get('assist_start') is not None, 'celebration': p.get('celebration_end') is not None}
+    if at is not None and not p.get('alone'):
+        gap = lambda i: clips[i + 1][1]['recorded'] - clips[i][1]['recorded'] - clips[i][1]['duration']
+        if at and not has['assist'] and p['start'] <= EDGE_S and -2 <= gap(at - 1) <= 15:
+            c, x = clips[at - 1]
+            m = [m for m in x.get('moments') or [] if m.get('team') == 'ours' and m['action'] in BUILD_UP and m['end'] >= x['duration'] - 5]
+            if m and x.get('proxies'):
+                parts.insert(0, part(c, x, max(0, m[-1]['start'] - 0.5), x['duration'])); has['assist'] = True
+        if at + 1 < len(clips) and p['end'] >= t['duration'] - EDGE_S and -2 <= gap(at) <= 30:
+            c, x = clips[at + 1]; found = x.get('moments') or []
+            m = next((m for m in found if m['action'] == 'celebration' and m.get('team') != 'opponents' and m['start'] <= 15), None)
+            if m and x.get('proxies') and not any(g['action'] == 'goal' and g['start'] <= m['start'] for g in found):
+                parts.append(part(c, x, max(0, m['start'] - 0.5), m['end'])); has['celebration'] = True
+    asked = 'assist_start' in p
+    return parts, [k for k in has if asked and not has[k]]
 
 
 def checked(t):
@@ -79,7 +110,7 @@ class Review:
                             'action': m['action'] or 'other', 'tagger': t['tagger'], 'visible': t['visible'],
                             'involved': m['involved'], 'model_action': m['action'], 'model': m['decision'], 'confidence': m['confidence'],
                             'evidence': m['evidence'], 'decision': None, 'team': m.get('team', 'unsure'),
-                            'number': m.get('number') or '', 'sure': m.get('sure'), 'who': m.get('who', 'other'), 'tag': None}
+                            'number': m.get('number') or '', 'sure': m.get('sure'), **({k: m.get(k) for k in tag.GOAL_EDGES} if 'recorded' in t and m['action'] == 'goal' else {}), 'who': m.get('who', 'other'), 'tag': None}
         for p in out.values():
             if p.get('who_set'):                     # the person said who it is, which outranks the model
                 p['who'] = p['who_set']
@@ -93,6 +124,8 @@ class Review:
                 near(p, q) and q['team'] == 'ours' and q['action'] == 'goal' for q in out.values()))
         for p in out.values():        # play from the small copy that covers most of the play
             p['proxy'] = max(p['proxies'], key=lambda x: min(x['at'] + x['length'], p['end']) - max(x['at'], p['start']))
+            if p['action'] == 'goal':
+                p['parts'], p['missing'] = goal_parts(p, tags)
         return out
 
     def goals(self, plays):
@@ -124,7 +157,7 @@ class Review:
             p = self.plays().get(pid)
             if not p:
                 raise ValueError('that play is not in the list any more')
-            p.pop('proxy'); p.pop('game'); p.pop('doubt'); was = p['decision']
+            p.pop('proxy'); p.pop('game'); p.pop('doubt'); p.pop('parts', None); p.pop('missing', None); was = p['decision']
             if 'decision' in new:
                 if new['decision'] not in DECISIONS:
                     raise ValueError('unknown decision')
@@ -135,6 +168,8 @@ class Review:
                 p['tag'] = new['tag']
                 if new['tag'] == 'right' and p['action'] == 'goal' and new.get('ours'):
                     p['team'] = 'ours'
+            if 'alone' in new:                       # a goal's part in the clip beside it doesn't belong
+                p['alone'] = bool(new['alone'])
             if 'team' in new:
                 if new['team'] not in ('ours', 'opponents', 'unsure'):
                     raise ValueError('unknown team')
@@ -194,7 +229,8 @@ class Review:
             f = os.path.join(self.out, 'picks.json'); self.sheet(plays)
             goals = self.goals(plays)
             hrstate._write(f, {'finished': hrstate._now(), 'total_s': round(total, 2),
-                               'goals': [{**row(p), 'number': p['number']} for p in goals],
+                               'goals': [{**row(p), 'number': p['number'], 'missing': p['missing'],
+                                          'parts': [{k: x[k] for k in ('clip', 'path', 'start', 'end')} for x in p['parts']]} for p in goals],
                                'reel': [row(plays[i]) for i in ids if i not in over],
                                'maybe': [row(plays[i]) for i in ids if i in over] + [row(p) for p in maybe],
                                'game': [{**row(p), **{k: p[k] for k in ('team', 'number', 'who', 'sure', 'tag')}} for p in sorted(
@@ -310,6 +346,8 @@ def handler(app, port, title):
                     plays = rv.plays(); ids, over, total = rv.reel(plays)
                     for p in plays.values():
                         p.pop('proxies'); p.pop('path')
+                        for x in p.get('parts', []):
+                            x.pop('path')
                     return self.send({'title': title, 'asking': app.asking, 'setup': app.setup, 'can_ask': app.src is not None, 'target': TARGET_S, 'actions': ACTIONS, 'plays': list(plays.values()),
                                       'order': ids, 'over': over, 'goals': [p['id'] for p in rv.goals(plays)], 'total': total, 'undo': len(rv.undo_stack),
                                       'progress': tagging.state(rv.out)})

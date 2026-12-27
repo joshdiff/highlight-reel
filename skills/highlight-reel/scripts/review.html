@@ -94,6 +94,7 @@ footer{grid-column:1/-1;border-top:1px solid var(--line);padding:10px 16px 14px;
   <div id="screen"><video id="v" playsinline preload="auto"></video><div id="blank"></div></div>
   <div id="about"><p><b id="name"></b></p>
     <label class="soft tagged">Player <select id="whois"></select></label><label class="soft tagged">Number <input type="text" id="num" inputmode="numeric" maxlength="3"></label><label class="soft tagged">Team <select id="side"></select></label><label class="soft">Play type <select id="action"></select></label></div>
+  <p id="goalnote" class="soft" hidden></p>
   <dl id="found" aria-label="What the model found"></dl>
   <div id="trim"><div class="rail"></div><div class="sel"></div><div class="now"></div>
     <button class="h" id="ha" role="slider" aria-label="Start of play"></button><button class="h" id="hb" role="slider" aria-label="End of play"></button></div>
@@ -152,6 +153,7 @@ const inReel = p => p.decision === 'approved' || p.decision === 'must';
 const group = p => inReel(p) ? 'kept' : p.decision ? 'denied' : p.model === 'drop' ? p.game ? 'game' : 'skipped' : 'todo';
 const label = p => p.action === 'other' ? 'Play' : cap(p.action);
 const whole = t => ['game', 'goals', 'saves'].includes(t);          // judged as right or wrong, not for the player's reel
+const span = p => (p.parts || [p]).reduce((a, x) => a + (x.main ? p.end - p.start : x.end - x.start), 0);     // a goal can go on in the clip beside it
 const home = () => S?.setup?.everyone?.includes('goal') ? 'goals' : 'todo';
 const passes = p => { const w = $('fwho').value, k = $('ftype').value; return (!k || p.action === k) && (!w || (w === 'none' ? !p.number && p.who === 'other' : w === 'player' || w === 'maybe' ? p.who === w : p.team === w)); };
 // a goal judged for the reel is judged for the goals video too
@@ -263,19 +265,30 @@ function drawPlay() {
   $('found').replaceChildren(...facts.map(([a, b], i) => { const d = el('div', i === 4 ? 'why' : 'num'); d.append(el('dt', '', a), el('dd', '', b)); return d; }));
   if (!$('action').options.length) $('action').append(...S.actions.map(a => new Option(cap(a), a)));
   if (document.activeElement !== $('action')) $('action').value = p.action;
-  $('clear').disabled = game ? !p.tag : !p.decision; drawTrim();
+  $('clear').disabled = game ? !p.tag : !p.decision;
+  const g = game && p.action === 'goal' ? p : null, more = (g?.parts || []).filter(x => !x.main), note = [];
+  if (more.length) note.push(`Continues in ${more.map(x => x.clip).join(' and ')}, which plays with it.`);
+  if (g?.missing.length) note.push(`No ${g.missing.join(' or ')} seen. Check the start and end.`);
+  const sig = JSON.stringify([p.id, note, g?.alone]); $('goalnote').hidden = !note.length && !g?.alone;
+  if ($('goalnote').dataset.sig !== sig) { $('goalnote').dataset.sig = sig; $('goalnote').replaceChildren(note.join(' ') + ' ');
+    if (more.length || g?.alone) { const b = el('button', '', g.alone ? 'Join the clip beside it' : 'Use only this clip'); b.onclick = async () => { await post('/change', {id: g.id, alone: !g.alone}); if (P()) show(P()); }; $('goalnote').append(b); } }
+  drawTrim();
 }
 function drawTrim() {
   const p = P(); if (!p) return; const q = view(), x = t => 100 * Math.min(1, Math.max(0, (t - p.proxy.at) / p.proxy.length)) + '%';
   $('ha').style.left = x(q.start); $('hb').style.left = x(q.end);
   document.querySelector('.sel').style.cssText = `left:${x(q.start)};right:calc(100% - ${x(q.end)})`;
-  document.querySelector('.now').style.left = x(v.currentTime + p.proxy.at);
+  document.querySelector('.now').style.left = x(v.currentTime + p.proxy.at); document.querySelector('.now').hidden = !run().main;
   for (const [h, t] of [['ha', q.start], ['hb', q.end]]) { $(h).setAttribute('aria-valuemin', 0); $(h).setAttribute('aria-valuemax', p.duration); $(h).setAttribute('aria-valuenow', t.toFixed(1)); $(h).setAttribute('aria-valuetext', sec(t)); }
   $('times').textContent = `${q.start.toFixed(1)} to ${sec(q.end)} (${sec(q.end - q.start)})`;
 }
 
-function show(p, play = true) {
-  const src = '/media/' + p.proxy.file, at = p.start - p.proxy.at;
+let pt = 0;                                      // which part of a goal is playing; every other play has one
+const runs = p => p.parts || [{main: true}];
+const run = () => { const p = P(), r = runs(p)[pt] || runs(p).find(x => x.main); return r.main ? {main: true, start: p.start, end: p.end, proxy: p.proxy} : r; };
+const mainPart = () => { const i = runs(P()).findIndex(x => x.main); if (pt !== i) show(P(), false, i); };
+function show(p, play = true, part = 0) {
+  pt = part; const r = runs(p)[pt].main ? p : runs(p)[pt], src = '/media/' + r.proxy.file, at = r.start - r.proxy.at;
   if (v.getAttribute('src') !== src) { v.src = src; v.addEventListener('loadedmetadata', () => v.currentTime = Math.max(0, at), {once: true}); } else v.currentTime = Math.max(0, at);
   if (play) v.play().catch(() => {});
 }
@@ -292,7 +305,7 @@ async function decide(d) {
 
 function drawReel() {
   const gv = tab === 'goals', ids = gv ? S.goals : S.order, over = new Set(gv ? [] : S.over); document.querySelector('footer h2').textContent = gv ? 'Goals video' : 'Reel so far';
-  const fit = ids.filter(i => !over.has(i)), sum = fit.reduce((a, i) => a + plays[i].end - plays[i].start, 0);
+  const fit = ids.filter(i => !over.has(i)), sum = fit.reduce((a, i) => a + (gv ? span(plays[i]) : plays[i].end - plays[i].start), 0);
   $('total').textContent = gv ? `${ids.length} goal${ids.length === 1 ? '' : 's'}, ${sum.toFixed(0)} s` : ids.length ? `${sum.toFixed(0)} of ${S.target} s` + (over.size ? `. ${over.size} play${over.size > 1 ? 's' : ''} over the limit will go to Maybe` : '') + (sum > S.target ? '. Must-haves alone run over' : '') : '';
   $('playreel').disabled = !fit.length; $('playreel').textContent = reelAt >= 0 ? 'Stop' : 'Play reel'; $('finish').disabled = !ids.length && !inTab('game', true).length;
   if (dragging) return;
@@ -302,7 +315,7 @@ function drawReel() {
   $('reel').replaceChildren(...(ids.length ? ids.map((id, i) => {
     const p = plays[id], li = el('li'), b = el('button', 'chip' + (p.decision === 'must' ? ' must' : '') + (over.has(id) ? ' over' : '') + (id === cur ? ' on' : ''));
     b.dataset.reel = id; b.draggable = !gv; b.title = `${p.clip}. Drag, or press [ and ], to move`;
-    b.append(`${i + 1}. ${label(p)}`, el('span', 'num', sec(p.end - p.start) + (p.decision === 'must' ? ' · must' : over.has(id) ? ' · over' : '')));
+    b.append(`${i + 1}. ${label(p)}`, el('span', 'num', sec(gv ? span(p) : p.end - p.start) + (p.decision === 'must' ? ' · must' : over.has(id) ? ' · over' : '')));
     b.onclick = () => pick(id); b.ondragstart = e => { dragging = id; e.dataTransfer.setData('text/plain', id); e.dataTransfer.effectAllowed = 'move'; }; b.ondragend = () => { dragging = null; draw(); };
     li.ondragover = e => { if (dragging) { e.preventDefault(); li.classList.add('drop'); } }; li.ondragleave = () => li.classList.remove('drop');
     li.ondrop = e => { e.preventDefault(); const from = dragging; dragging = null; li.classList.remove('drop'); if (!from || from === id) return;
@@ -318,16 +331,15 @@ function reelStep(n) { const id = reelIds()[n]; if (!id) { reelAt = -1; v.pause(
 function frame() {
   const p = P();
   if (p && !drag) {
-    const t = v.currentTime + p.proxy.at;
-    if (!v.paused && !v.seeking && (t >= p.end || v.ended)) { if (reelAt >= 0) reelStep(reelAt + 1); else v.currentTime = p.start - p.proxy.at; }
-    else if (v.ended && reelAt >= 0) reelStep(reelAt + 1);
+    const r = run(), t = v.currentTime + r.proxy.at;
+    if (v.readyState && !v.seeking && (!v.paused && t >= r.end || v.ended)) { if (runs(p)[pt + 1]) show(p, true, pt + 1); else if (reelAt >= 0) reelStep(reelAt + 1); else if (!v.ended || runs(p).length > 1) show(p); }
     drawTrim();
   }
   requestAnimationFrame(frame);
 }
 
 const timeAt = e => { const r = $('trim').getBoundingClientRect(), x = P().proxy; return x.at + Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) * x.length; };
-$('trim').onpointerdown = e => { if (!P()) return; const h = e.target.id;
+$('trim').onpointerdown = e => { if (!P()) return; mainPart(); const h = e.target.id;
   if (h !== 'ha' && h !== 'hb') { v.currentTime = timeAt(e) - P().proxy.at; return; }
   $('trim').setPointerCapture(e.pointerId); v.pause(); drag = {start: P().start, end: P().end, h}; };
 $('trim').onpointermove = e => { if (!drag) return; const t = timeAt(e);
@@ -335,7 +347,7 @@ $('trim').onpointermove = e => { if (!drag) return; const t = timeAt(e);
   v.currentTime = (drag.h === 'ha' ? drag.start : drag.end) - P().proxy.at; drawTrim(); };
 $('trim').onpointerup = async () => { if (!drag) return; const {start, end} = drag, p = P(); if (start !== p.start || end !== p.end) await post('/change', {id: cur, start, end}); drag = null; if (P()) show(P()); };
 $('trim').onpointercancel = () => drag = null;
-for (const [h, k] of [['ha', 'start'], ['hb', 'end']]) $(h).onkeydown = e => { const d = {ArrowLeft: -.1, ArrowRight: .1}[e.key]; if (!d) return; e.preventDefault(); e.stopPropagation();
+for (const [h, k] of [['ha', 'start'], ['hb', 'end']]) $(h).onkeydown = e => { const d = {ArrowLeft: -.1, ArrowRight: .1}[e.key]; if (!d) return; e.preventDefault(); e.stopPropagation(); mainPart();
   const p = P(), t = p[k] + d; if (t < 0 || t > p.duration || (k === 'start' ? p.end - t : t - p.start) < .3) return; p[k] = t; v.currentTime = t - p.proxy.at; post('/change', {id: cur, [k]: t}); };
 
 const toggle = () => { if (!P()) return; v.paused ? v.play().catch(() => {}) : v.pause(); };

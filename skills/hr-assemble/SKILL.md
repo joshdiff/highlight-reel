@@ -38,6 +38,13 @@ Mixed sources: 59.94/29.97 conform cleanly; 24/25 fps clips judder on 29.97, so 
 ## Goals video of a reviewed game
 Steps 2-5 and 7 also apply to the two files from `goals_timeline.py` (add `--parts` / `--framing` when used). Put no dissolve before a piece whose marker ends in " +": it continues the same goal.
 
+**Vertical framing** (`--framing`; never assume the action is centred). In this order:
+1. The player making the play is in frame, and so is the ball as it is shot.
+2. Stay with the ball until it is seen in the net, plus about half a second.
+3. Go back to the scorer and stay with them through the celebration.
+
+Pick the points from frames of the small copies: one per second, five per second from the last pass to the net. Use as few as pass (aim for 12 or fewer per goal), because the person adjusts these keyframes by hand. Check test crops at the last pass, the shot, the ball in the net and the scorer afterwards. List every moment where player and ball can't both fit.
+
 **Leave one wide and one vertical timeline**, named `<title> wide` and `<title> vertical`, and open the project on the wide one. Before the first import, list the timelines that are already there. Note the ID of every one this run creates, including the `_archived` copies the tools make. When both final timelines pass step 7, delete this run's other timelines by ID. Never delete one that was there before, or one the person has opened to work on or changed: list it instead. In a later run, use " v2" and leave the older pair alone.
 
 ## Done when

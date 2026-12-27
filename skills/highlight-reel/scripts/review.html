@@ -125,7 +125,7 @@ footer{grid-column:1/-1;border-top:1px solid var(--line);padding:10px 16px 14px;
     <label class="wide">Anything else that stands out <input type="text" id="q_other" placeholder="White headband"></label></div></fieldset>
   <fieldset><legend>Uniform in this game</legend><div class="grid">
     <label>Team <input type="text" id="q_team" list="teams"></label><label>Shirt color <input type="text" id="q_shirt" list="shirts"></label>
-    <label>Shorts color (optional) <input type="text" id="q_shorts"></label><label>Undersleeves (optional) <input type="text" id="q_sleeves" placeholder="White"></label><label>Opponent's shirt color (optional) <input type="text" id="q_opponent"></label></div>
+    <label>Shorts color (optional) <input type="text" id="q_shorts"></label><label>Undersleeves (optional) <input type="text" id="q_sleeves" placeholder="White"></label><label>Our goalkeeper's kit color <input type="text" id="q_keeper" placeholder="Green"></label><label>Opponent's shirt color (optional) <input type="text" id="q_opponent"></label></div>
     <datalist id="teams"></datalist><datalist id="shirts"></datalist></fieldset>
   <fieldset><legend>Plays to find</legend><div class="pick">
     <label><input type="radio" name="set" value="all" checked>All highlights</label><label><input type="radio" name="set" value="goal">Only goals</label><label><input type="radio" name="set" value="own">Choose</label></div>
@@ -139,7 +139,7 @@ footer{grid-column:1/-1;border-top:1px solid var(--line);padding:10px 16px 14px;
 
 <script>
 const $ = id => document.getElementById(id), v = $('v');
-const TABS = [['todo', 'Shortlist'], ['kept', 'Approved'], ['game', 'Whole game'], ['skipped', 'Model skipped'], ['denied', 'Denied']];
+const TABS = [['goals', 'Goals'], ['saves', 'Our saves'], ['todo', 'Shortlist'], ['kept', 'Approved'], ['game', 'All plays'], ['skipped', 'Model skipped'], ['denied', 'Denied']];
 const STAGE = {waiting: 'Waiting', shrinking: 'Making the small copy', tagging: 'Being checked by the model', done: 'Done', failed: 'Failed'};
 let O = null, asked = false, S = null, plays = {}, tab = 'todo', cur = null, reelAt = -1, drag = null, dragging = null, sayT, seenList = '';
 
@@ -151,10 +151,14 @@ const side = t => t === 'ours' ? S.setup?.team || 'Your team' : t === 'opponents
 const inReel = p => p.decision === 'approved' || p.decision === 'must';
 const group = p => inReel(p) ? 'kept' : p.decision ? 'denied' : p.model === 'drop' ? p.game ? 'game' : 'skipped' : 'todo';
 const label = p => p.action === 'other' ? 'Play' : cap(p.action);
+const whole = t => ['game', 'goals', 'saves'].includes(t);          // judged as right or wrong, not for the player's reel
+const home = () => S?.setup?.everyone?.includes('goal') ? 'goals' : 'todo';
 const passes = p => { const w = $('fwho').value, k = $('ftype').value; return (!k || p.action === k) && (!w || (w === 'none' ? !p.number && p.who === 'other' : w === 'player' || w === 'maybe' ? p.who === w : p.team === w)); };
+// a goal judged for the reel is judged for the goals video too
+const verdict = p => p.tag || (p.action === 'goal' ? inReel(p) ? 'right' : p.decision ? 'wrong' : null : null);
 const nick = () => S.setup?.kind === 'player' ? S.setup.title.split(' ')[0] : '';
 const maker = p => nick() && p.who === 'player' ? `${nick()}${p.number ? ' #' + p.number : ''}` : nick() && p.who === 'maybe' ? `possibly ${nick()}${p.number ? ', #' + p.number : ''}` : `${side(p.team)}${p.number ? ' #' + p.number : ', no number'}`;
-const inTab = (t, all) => Object.values(plays).filter(p => t === 'game' ? p.game && (all || passes(p)) : group(p) === t).sort((a, b) =>
+const inTab = (t, all) => Object.values(plays).filter(p => t === 'goals' ? p.game && p.action === 'goal' && (p.team === 'ours' || p.doubt) : t === 'saves' ? p.game && p.action === 'save' : t === 'game' ? p.game && (all || passes(p)) : group(p) === t).sort((a, b) =>
   (t === 'todo' ? (b.model === 'keep') - (a.model === 'keep') : 0) || a.clip.localeCompare(b.clip, undefined, {numeric: true}) || a.start - b.start);
 
 function say(t, ms = 3500) { $('say').textContent = t; clearTimeout(sayT); sayT = setTimeout(() => $('say').textContent = '', ms); }
@@ -171,7 +175,8 @@ async function load() {
   let s;
   try { s = await (await fetch('/state')).json(); }
   catch { $('phase').textContent = 'Disconnected'; $('problem').hidden = false; $('problem').textContent = 'The review program has stopped. Your choices are saved. Start it again to go on.'; return; }
-  if (S && JSON.stringify(S.setup) !== JSON.stringify(s.setup)) { cur = null; reelAt = -1; tab = 'todo'; }
+  if (S && JSON.stringify(S.setup) !== JSON.stringify(s.setup)) { cur = null; reelAt = -1; S = s; tab = home(); }
+  if (!S) { S = s; tab = home(); }
   S = s; plays = Object.fromEntries(s.plays.map(p => [p.id, p]));
   if (s.asking && !asked) { asked = true; openSetup(); }
   if (cur && !plays[cur]) cur = null;
@@ -181,8 +186,8 @@ async function load() {
 
 function draw() {
   drawWork();
-  const t = $('tabs'); t.replaceChildren(...TABS.filter(([k]) => k !== 'game' || S.setup?.everyone?.length).map(([k, name]) => { const b = el('button', 'num', `${name} ${inTab(k, true).length}`);
-    b.setAttribute('aria-pressed', k === tab); b.onclick = () => { const swap = tab !== k && (k === 'game' || tab === 'game'), first = inTab(k)[0]; tab = k; seenList = ''; if (swap && first) return pick(first.id, false); if (swap) cur = null; draw(); }; return b; }));
+  const t = $('tabs'); t.replaceChildren(...TABS.filter(([k]) => k === 'goals' ? home() === 'goals' : k === 'saves' ? S.setup?.everyone?.includes('save') : k !== 'game' || S.setup?.everyone?.length).map(([k, name]) => { const b = el('button', 'num', `${name} ${inTab(k, true).length}`);
+    b.setAttribute('aria-pressed', k === tab); b.onclick = () => { const swap = tab !== k && (whole(k) || whole(tab)), first = inTab(k)[0]; tab = k; seenList = ''; if (swap && first) return pick(first.id, false); if (swap) cur = null; draw(); }; return b; }));
   $('filter').hidden = tab !== 'game';
   const fsig = JSON.stringify(S.setup); if ($('filter').dataset.sig !== fsig) { $('filter').dataset.sig = fsig;
     $('fwho').replaceChildren(new Option('Everyone', ''), ...(nick() ? [new Option(nick(), 'player'), new Option(`Possibly ${nick()}`, 'maybe')] : []), new Option(side('ours'), 'ours'), new Option('Opponents', 'opponents'), new Option('No number yet', 'none'));
@@ -198,6 +203,8 @@ function draw() {
 }
 
 function emptyText() {
+  if (tab === 'saves') return 'Saves by your goalkeeper appear here.';
+  if (tab === 'goals') return S.progress.running ? 'No goals found yet. They appear here first.' : 'The model found no goals. Check the shots under All plays for a missed one.';
   if (tab === 'todo' && S.progress.tagger === 'none') return 'No model has checked these clips yet.';
   if (tab === 'todo') return S.progress.running ? 'Nothing waiting for you. New plays appear here as clips finish.' : 'All caught up. Check "Model skipped" for missed plays, or finish the review.';
   return {game: inTab('game', true).length ? 'No plays match this filter.' : 'Good plays by anyone in the game appear here, with type, team and shirt number.', kept: 'Plays you approve appear here and in the reel below.', skipped: 'Clips where the model found nothing appear here.', denied: 'Plays you deny appear here. You can bring them back.'}[tab];
@@ -205,7 +212,7 @@ function emptyText() {
 
 function row(p) {
   const li = el('li'), b = el('button', 'play'); b.setAttribute('aria-current', p.id === cur);
-  if (tab === 'game') { b.append(el('b', '', `${label(p)}, ${maker(p)}`), el('span', '', [p.clip, p.tag === 'right' ? 'Correct' : p.tag === 'wrong' ? 'Wrong' : p.sure == null ? '' : `${Math.round(p.sure * 100)}% sure`].filter(Boolean).join(' · '))); b.onclick = () => pick(p.id); li.append(b); return li; }
+  if (whole(tab)) { b.append(el('b', '', `${label(p)}, ${maker(p)}`), el('span', '', [p.clip, p.doubt ? 'Check the team' : verdict(p) === 'right' ? (tab === 'goals' ? 'Approved' : 'Correct') : verdict(p) === 'wrong' ? (tab === 'goals' ? 'Denied' : 'Wrong') : p.sure == null ? '' : `${Math.round(p.sure * 100)}% sure`].filter(Boolean).join(' · '))); b.onclick = () => pick(p.id); li.append(b); return li; }
   b.append(el('b', '', `${label(p)}, ${sec(p.end - p.start)}`));
   const hint = p.decision === 'must' ? 'Must have' : p.decision === 'not_player' ? $('notme').firstChild.textContent : p.decision || !p.confidence ? '' :
     p.model === 'keep' ? `Likely, ${Math.round(p.confidence * 100)}%` : p.model === 'review' ? `Unsure, ${Math.round(p.confidence * 100)}%` : '';
@@ -217,7 +224,7 @@ function drawWork() {
   const done = n('done'), failed = n('failed'), left = all.length - done - failed;
   $('for').textContent = S.setup ? `${S.setup.title}, ${playsText(S.setup.plays)}` : ''; $('change').hidden = !S.can_ask || !S.setup;
   $('ready').textContent = S.progress.tagger === 'none' && all.length ? `Small copies ready: ${done} of ${all.length}` : '';
-  $('title').textContent = S.title; document.title = `${inTab('todo').length} on the shortlist · ${S.title}`;
+  $('title').textContent = S.title; document.title = `${inTab(home()).length} ${home() === 'goals' ? 'goals' : 'on the shortlist'} · ${S.title}`;
   $('bar').firstChild.style.width = all.length ? 100 * (done + failed) / all.length + '%' : 0;
   $('bar').setAttribute('aria-valuemax', all.length); $('bar').setAttribute('aria-valuenow', done + failed);
   $('count').textContent = all.length ? `${done} of ${all.length} clips ready` : '';
@@ -245,10 +252,10 @@ function drawPlay() {
   $('undo').disabled = !S.undo; $('notme').firstChild.textContent = S.setup?.kind === 'team' ? 'Not my team' : 'Not my player';
   if (!p) { v.removeAttribute('src'); $('blank').textContent = S.progress.tagger === 'none' ? 'Small copies only. You can judge clips here once a model has checked them.' : S.progress.running ? 'Clips appear here as soon as the model has checked them.' : 'Nothing left to review here.'; return; }
   $('name').textContent = p.clip; 
-  const game = tab === 'game'; document.querySelectorAll('.tagged').forEach(e => e.hidden = !game); $('whois').parentElement.hidden = !game || !nick();
+  const game = whole(tab); document.querySelectorAll('.tagged').forEach(e => e.hidden = !game); $('whois').parentElement.hidden = !game || !nick();
   if (document.activeElement !== $('num')) $('num').value = p.number;
   if (document.activeElement !== $('whois')) { $('whois').replaceChildren(new Option(nick(), 'player'), ...(p.who === 'maybe' ? [new Option(`Possibly ${nick()}`, 'maybe')] : []), new Option('Someone else', 'other')); $('whois').value = p.who; } $('must').hidden = $('notme').hidden = game;
-  $('approve').firstChild.textContent = game ? 'Correct' : 'Approve'; $('deny').firstChild.textContent = game ? 'Wrong' : 'Deny';
+  $('approve').firstChild.textContent = game && tab !== 'goals' ? 'Correct' : 'Approve'; $('deny').firstChild.textContent = game && tab !== 'goals' ? 'Wrong' : 'Deny';
   if (document.activeElement !== $('side')) { $('side').replaceChildren(...['ours', 'opponents', 'unsure'].map(t => new Option(side(t), t))); $('side').value = p.team; }
   const none = p.model === 'drop' && !p.game, facts = [[S.setup?.kind === 'team' ? 'Your team' : 'Your player', !p.visible ? 'Not seen' : {yes: 'In this play', unsure: 'Not sure', no: 'Seen, not in a play'}[p.involved]],
     ['Play', none ? 'None found' : p.model_action === 'other' ? 'Other' : cap(p.model_action)], game ? ['Made by', cap(maker(p))] : ['How sure', p.confidence == null ? 'Not given' : Math.round(p.confidence * 100) + '%'],
@@ -272,40 +279,41 @@ function show(p, play = true) {
   if (v.getAttribute('src') !== src) { v.src = src; v.addEventListener('loadedmetadata', () => v.currentTime = Math.max(0, at), {once: true}); } else v.currentTime = Math.max(0, at);
   if (play) v.play().catch(() => {});
 }
-function pick(id, play = true) { reelAt = -1; cur = id; tab = tab === 'game' && plays[id].game ? 'game' : group(plays[id]); show(plays[id], play); draw(); }
+function pick(id, play = true) { reelAt = -1; cur = id; tab = whole(tab) && plays[id].game && (tab === 'game' || plays[id].action === tab.slice(0, -1)) ? tab : group(plays[id]); show(plays[id], play); draw(); }
 
 async function decide(d) {
   if (!cur) return; const was = cur, from = tab, list = inTab(from), i = list.findIndex(p => p.id === was);
   const next = list[i + 1] || list[i - 1];
-  if (from === 'game') { if (!['approved', 'denied', null].includes(d)) return; if (!await post('/change', {id: was, tag: d && (d === 'approved' ? 'right' : 'wrong')}) || cur !== was) return;
+  if (whole(from)) { if (!['approved', 'denied', null].includes(d)) return; if (!await post('/change', {id: was, tag: d && (d === 'approved' ? 'right' : 'wrong'), ours: from === 'goals'}) || cur !== was) return;
     if (d && list[i + 1] && plays[list[i + 1].id]) pick(list[i + 1].id); return; }
   if (!await post('/change', {id: was, decision: d}) || cur !== was) return;
   if (d && next && from !== 'kept') { tab = from; pick(next.id); } else if (d && from === 'todo') { tab = 'todo'; cur = null; v.pause(); draw(); } else { tab = from; draw(); }
 }
 
 function drawReel() {
-  const ids = S.order, over = new Set(S.over), fit = ids.filter(i => !over.has(i)), sum = fit.reduce((a, i) => a + plays[i].end - plays[i].start, 0);
-  $('total').textContent = ids.length ? `${sum.toFixed(0)} of ${S.target} s` + (over.size ? `. ${over.size} play${over.size > 1 ? 's' : ''} over the limit will go to Maybe` : '') + (sum > S.target ? '. Must-haves alone run over' : '') : '';
+  const gv = tab === 'goals', ids = gv ? S.goals : S.order, over = new Set(gv ? [] : S.over); document.querySelector('footer h2').textContent = gv ? 'Goals video' : 'Reel so far';
+  const fit = ids.filter(i => !over.has(i)), sum = fit.reduce((a, i) => a + plays[i].end - plays[i].start, 0);
+  $('total').textContent = gv ? `${ids.length} goal${ids.length === 1 ? '' : 's'}, ${sum.toFixed(0)} s` : ids.length ? `${sum.toFixed(0)} of ${S.target} s` + (over.size ? `. ${over.size} play${over.size > 1 ? 's' : ''} over the limit will go to Maybe` : '') + (sum > S.target ? '. Must-haves alone run over' : '') : '';
   $('playreel').disabled = !fit.length; $('playreel').textContent = reelAt >= 0 ? 'Stop' : 'Play reel'; $('finish').disabled = !ids.length && !inTab('game', true).length;
   if (dragging) return;
-  const sig = JSON.stringify([ids.map(i => [i, plays[i].decision, plays[i].start, plays[i].end, plays[i].action]), S.over, cur, reelAt]);
+  const sig = JSON.stringify([ids.map(i => [i, plays[i].decision, plays[i].start, plays[i].end, plays[i].action]), S.over, cur, reelAt, gv]);
   if ($('reel').dataset.sig === sig) return; $('reel').dataset.sig = sig;
   const had = document.activeElement?.dataset?.reel;
   $('reel').replaceChildren(...(ids.length ? ids.map((id, i) => {
     const p = plays[id], li = el('li'), b = el('button', 'chip' + (p.decision === 'must' ? ' must' : '') + (over.has(id) ? ' over' : '') + (id === cur ? ' on' : ''));
-    b.dataset.reel = id; b.draggable = true; b.title = `${p.clip}. Drag, or press [ and ], to move`;
+    b.dataset.reel = id; b.draggable = !gv; b.title = `${p.clip}. Drag, or press [ and ], to move`;
     b.append(`${i + 1}. ${label(p)}`, el('span', 'num', sec(p.end - p.start) + (p.decision === 'must' ? ' · must' : over.has(id) ? ' · over' : '')));
     b.onclick = () => pick(id); b.ondragstart = e => { dragging = id; e.dataTransfer.setData('text/plain', id); e.dataTransfer.effectAllowed = 'move'; }; b.ondragend = () => { dragging = null; draw(); };
     li.ondragover = e => { if (dragging) { e.preventDefault(); li.classList.add('drop'); } }; li.ondragleave = () => li.classList.remove('drop');
     li.ondrop = e => { e.preventDefault(); const from = dragging; dragging = null; li.classList.remove('drop'); if (!from || from === id) return;
       const o = ids.filter(x => x !== from); o.splice(ids.indexOf(from) < i ? o.indexOf(id) + 1 : o.indexOf(id), 0, from); post('/order', {order: o}); };
-    li.append(b); return li; }) : [el('li', 'empty', 'Approved plays line up here in order. Drag to rearrange.')]));
+    li.append(b); return li; }) : [el('li', 'empty', gv ? 'Goals you approve line up here in game order.' : 'Approved plays line up here in order. Drag to rearrange.')]));
   if (had) document.querySelector(`[data-reel="${CSS.escape(had)}"]`)?.focus();
 }
 function move(d) { const o = [...S.order], i = o.indexOf(cur); if (i < 0 || !o[i + d]) return; [o[i], o[i + d]] = [o[i + d], o[i]]; post('/order', {order: o}); }
 
-const reelIds = () => S.order.filter(i => !S.over.includes(i));
-function reelStep(n) { const id = reelIds()[n]; if (!id) { reelAt = -1; v.pause(); return draw(); } reelAt = n; cur = id; tab = 'kept'; show(plays[id]); draw(); }
+const reelIds = () => tab === 'goals' ? S.goals : S.order.filter(i => !S.over.includes(i));
+function reelStep(n) { const id = reelIds()[n]; if (!id) { reelAt = -1; v.pause(); return draw(); } reelAt = n; cur = id; if (tab !== 'goals') tab = 'kept'; show(plays[id]); draw(); }
 
 function frame() {
   const p = P();
@@ -342,7 +350,7 @@ $('num').onchange = e => { post('/change', {id: cur, number: e.target.value.trim
 $('side').onchange = e => { post('/change', {id: cur, team: e.target.value}); e.target.blur(); };
 $('action').onchange = e => { post('/change', {id: cur, action: e.target.value}); e.target.blur(); };
 $('playreel').onclick = () => { if (reelAt >= 0) { reelAt = -1; v.pause(); draw(); } else reelStep(0); };
-$('finish').onclick = async () => { const d = await post('/finish'); if (d) say(`Saved ${d.reel} play${d.reel === 1 ? '' : 's'} for the reel, ${d.maybe} under Maybe${d.game ? ` and ${d.game} for the whole game` : ''}, in ${d.file}`, 12000); };
+$('finish').onclick = async () => { const d = await post('/finish'); if (d) say(`Saved ${d.goals ? `${d.goals} goal${d.goals === 1 ? '' : 's'} for the goals video, ` : ''}${d.reel} play${d.reel === 1 ? '' : 's'} for the reel, ${d.maybe} under Maybe${d.game ? ` and ${d.game} for the whole game` : ''}, in ${d.file}`, 12000); };
 addEventListener('keydown', e => {
   if (!$('setup').hidden || e.metaKey || e.ctrlKey || e.altKey || ['SELECT', 'INPUT'].includes(e.target.tagName) || !S) return;
   if ((e.key === ' ' || e.key === 'Enter') && e.target.tagName === 'BUTTON' && !e.target.closest('#plays, #reel') ) return;
@@ -351,7 +359,7 @@ addEventListener('keydown', e => {
     ArrowDown: () => step(1), ArrowUp: () => step(-1), '[': () => move(-1), ']': () => move(1)}[e.key.length === 1 ? e.key.toLowerCase() : e.key];
   if (k && !e.repeat) { e.preventDefault(); k(); }
 });
-const F = ['name', 'number', 'position', 'hair', 'footwear', 'build', 'other', 'team', 'shirt', 'shorts', 'sleeves', 'opponent'];
+const F = ['name', 'number', 'position', 'hair', 'footwear', 'build', 'other', 'team', 'shirt', 'shorts', 'sleeves', 'keeper', 'opponent'];
 const playsText = l => l.length === 1 ? l[0] + 's only' : O && String(l) === String(O.highlights) ? 'all highlights' : l.join(', ');
 const radio = (n, val) => { const r = document.querySelector(`input[name=${n}][value=${val}]`); if (r) r.checked = true; };
 const chosen = n => document.querySelector(`input[name=${n}]:checked`).value;
@@ -367,7 +375,7 @@ async function openSetup() {
   if (l) radio('every', !l.everyone || String(l.everyone) === String(O.everyone.good) ? 'good' : l.everyone.length ? 'main' : 'none');
   if (l?.player_id && O.players.some(p => p.id === l.player_id)) $('player_id').value = l.player_id;
   usePlayer();
-  if (l) { radio('kind', l.kind); radio('set', String(l.plays) === String(O.highlights) ? 'all' : String(l.plays) === 'goal' ? 'goal' : 'own'); for (const k of ['team', 'shirt', 'shorts', 'sleeves', 'opponent']) $('q_' + k).value = l[k] || ''; }
+  if (l) { radio('kind', l.kind); radio('set', String(l.plays) === String(O.highlights) ? 'all' : String(l.plays) === 'goal' ? 'goal' : 'own'); for (const k of ['team', 'shirt', 'shorts', 'sleeves', 'keeper', 'opponent']) $('q_' + k).value = l[k] || ''; }
   $('oops').hidden = O.key; if (!O.key) $('oops').textContent = 'No Gemini key found on this computer. Set GEMINI_API_KEY and start this page again. Small copies are being made meanwhile.';
   $('go').disabled = !O.key; $('back').hidden = !S?.setup; shape(); v.pause(); $('setup').hidden = false; for (const e of document.querySelectorAll('header, aside, main, footer')) e.inert = true;
 }

@@ -69,7 +69,7 @@ def accept(d):
         raise ValueError('Enter the shirt color for this game')
     s = {'kind': kind, 'team': team, 'shirt': shirt, 'plays': plays,
          'everyone': EVERYONE.get(d.get('everyone'), []),
-         **{k: _text(d.get(k)) for k in ('shorts', 'sleeves', 'opponent')}}
+         **{k: _text(d.get(k)) for k in ('shorts', 'sleeves', 'keeper', 'opponent')}}
     if kind == 'team':
         if not team:
             raise ValueError('Enter the team name')
@@ -113,6 +113,8 @@ def describe(s):
     """The model's instructions for this run. No names: the model needs what it can see, not who it is."""
     kit = (f"{s['shirt']} shirt" if s['shirt'] else '') + (f", {s['shorts']} shorts" if s.get('shorts') else '')
     other = f" The opponents wear {s['opponent']}." if s.get('opponent') else ''
+    if s.get('keeper'):
+        other += f" That side's goalkeeper wears {s['keeper']}."
     plays, every = ', '.join(s['plays']), s.get('everyone') or []
     if s['kind'] == 'player':
         facts = [f"number {s['number']}" if s.get('number') else '', kit, f"{s['sleeves']} undersleeves" if s.get('sleeves') else '',
@@ -137,7 +139,8 @@ def describe(s):
     return '\n\n'.join([ask, RULES + ' ' + how, ' '.join([
         *(['A goal counts only when the ball goes into the net, or when what follows (celebration, kick-off) proves it did.'] if 'goal' in kinds else []),
         *(['An assist is the last pass before a goal by the same team.'] if 'assist' in kinds else []),
-        *(['A save is a goalkeeper stopping a shot that was on target, not just picking up a loose ball.'] if 'save' in kinds else []),
+        *(['A save is a goalkeeper stopping a shot that was on target, not just picking up a loose ball. '
+           'Report only saves by the goalkeeper of the side described above, never by the opposing one. If you cannot tell whose goalkeeper it is, report it with team "unsure".'] if 'save' in kinds else []),
         'Report a pass only when it opens up a chance; an ordinary pass is not a highlight.',
         'For number, give the shirt number of whoever makes the play only if you can read it at some point in this clip. '
         'Otherwise leave it empty. Never guess it.',

@@ -16,7 +16,8 @@ Everything is kept in $HR_HOME/review/<folder>-<id>/ :
   review.json   your choices            written here only, on every click: tagging again can't change them
   picks.json    the result, written by "Finish review": approved plays in order, each with its full original clip and a suggested trim, plus
                 the undecided ones under "maybe", and the whole game's plays under "game" (also in
-                plays.csv, for a spreadsheet). Nothing reads it yet; the Resolve step will."""
+                plays.csv, for a spreadsheet). "goals" = our approved goals, all of them; goals_timeline.py puts them
+                in Resolve timelines"""
 import csv, hashlib, json, os, re, signal, subprocess, sys, threading, time, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import unquote
@@ -28,6 +29,11 @@ TARGET_S = 60
 MIN_S = 0.3
 DECISIONS = (None, 'approved', 'must', 'denied', 'not_player')
 IN_REEL = ('approved', 'must')
+
+
+def near(p, q, gap=3):
+    """Plays of the same clip that overlap or lie at most gap seconds apart."""
+    return p['clip'] == q['clip'] and min(p['end'], q['end']) - max(p['start'], q['start']) >= -gap
 
 
 def checked(t):
@@ -78,10 +84,25 @@ class Review:
             if p.get('who_set'):                     # the person said who it is, which outranks the model
                 p['who'] = p['who_set']
                 p['model'] = 'keep' if p['who'] == 'player' and p['action'] in self.setup.get('plays', ACTIONS) else 'drop'
-            p['game'] = p['action'] in self.everyone and p['model_action'] is not None
+            p['game'] = p['action'] in self.everyone and p['model_action'] is not None and not (
+                p['action'] == 'save' and p['team'] == 'opponents')           # the other keeper's saves are of no use
+        for p in out.values():
+            # a goal given to the other side right by our own shot is often ours: worth a look
+            p['doubt'] = p['action'] == 'goal' and (p['team'] == 'unsure' or p['team'] == 'opponents' and any(
+                near(p, q) and q['team'] == 'ours' and q['action'] == 'shot' for q in out.values()) and not any(
+                near(p, q) and q['team'] == 'ours' and q['action'] == 'goal' for q in out.values()))
         for p in out.values():        # play from the small copy that covers most of the play
             p['proxy'] = max(p['proxies'], key=lambda x: min(x['at'] + x['length'], p['end']) - max(x['at'], p['start']))
         return out
+
+    def goals(self, plays):
+        """Our approved goals in game order: the video made for every game. No length limit, so no goal is dropped.
+        Approving one for the reel counts too. A number read in another entry of the same goal fills a blank."""
+        ours = [p for p in plays.values() if p['action'] == 'goal' and p['team'] == 'ours']
+        out = [dict(p) for p in ours if p['tag'] == 'right' or p['tag'] is None and p['decision'] in IN_REEL]
+        for p in out:
+            p['number'] = p['number'] or next((q['number'] for q in ours if q['number'] and near(p, q, 0)), '')
+        return sorted(out, key=lambda p: (p['clip'], p['start']))
 
     def reel(self, plays):
         """Ids in running order, and those that don't fit: when it runs long, plays drop off from the end,
@@ -103,7 +124,7 @@ class Review:
             p = self.plays().get(pid)
             if not p:
                 raise ValueError('that play is not in the list any more')
-            p.pop('proxy'); p.pop('game'); was = p['decision']
+            p.pop('proxy'); p.pop('game'); p.pop('doubt'); was = p['decision']
             if 'decision' in new:
                 if new['decision'] not in DECISIONS:
                     raise ValueError('unknown decision')
@@ -112,6 +133,8 @@ class Review:
                 if new['tag'] not in (None, 'right', 'wrong'):
                     raise ValueError('unknown answer')
                 p['tag'] = new['tag']
+                if new['tag'] == 'right' and p['action'] == 'goal' and new.get('ours'):
+                    p['team'] = 'ours'
             if 'team' in new:
                 if new['team'] not in ('ours', 'opponents', 'unsure'):
                     raise ValueError('unknown team')
@@ -169,12 +192,14 @@ class Review:
             row = lambda p: {k: p[k] for k in ('id', 'clip', 'path', 'duration', 'start', 'end', 'action', 'decision', 'evidence')}
             maybe = [p for p in plays.values() if p['decision'] is None and p['model'] != 'drop']
             f = os.path.join(self.out, 'picks.json'); self.sheet(plays)
+            goals = self.goals(plays)
             hrstate._write(f, {'finished': hrstate._now(), 'total_s': round(total, 2),
+                               'goals': [{**row(p), 'number': p['number']} for p in goals],
                                'reel': [row(plays[i]) for i in ids if i not in over],
                                'maybe': [row(plays[i]) for i in ids if i in over] + [row(p) for p in maybe],
                                'game': [{**row(p), **{k: p[k] for k in ('team', 'number', 'who', 'sure', 'tag')}} for p in sorted(
                                         plays.values(), key=lambda p: (p['clip'], p['start'])) if p['game'] and p['tag'] != 'wrong']})
-            return {'file': f, 'reel': len(ids) - len(over), 'maybe': len(maybe) + len(over), 'total': total,
+            return {'file': f, 'reel': len(ids) - len(over), 'maybe': len(maybe) + len(over), 'total': total, 'goals': len(goals),
                     'game': sum(p['game'] and p['tag'] != 'wrong' for p in plays.values())}
 
 
@@ -286,7 +311,7 @@ def handler(app, port, title):
                     for p in plays.values():
                         p.pop('proxies'); p.pop('path')
                     return self.send({'title': title, 'asking': app.asking, 'setup': app.setup, 'can_ask': app.src is not None, 'target': TARGET_S, 'actions': ACTIONS, 'plays': list(plays.values()),
-                                      'order': ids, 'over': over, 'total': total, 'undo': len(rv.undo_stack),
+                                      'order': ids, 'over': over, 'goals': [p['id'] for p in rv.goals(plays)], 'total': total, 'undo': len(rv.undo_stack),
                                       'progress': tagging.state(rv.out)})
             m = re.fullmatch(r'/media/([a-z0-9-]+\.mp4)', unquote(self.path))
             f = m and os.path.join(app.proxies, m.group(1))

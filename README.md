@@ -38,6 +38,13 @@ Player profiles get smarter with every game: reference photos, which identifying
 | `/hr-select`, `/hr-direct`, `/hr-finish`, `/hr-export` | Deliverable stages (ffmpeg path) |
 | `/hr-project`, `/hr-assemble`, `/hr-grade`, `/hr-title` | Deliverable stages (Resolve path) |
 
+## Tagging clips with a video model (experimental)
+`skills/highlight-reel/scripts/tag.py` sends a small copy of each clip to Gemini and writes `tags.json` / `tags.csv` (who, what, start, end, keep / review / drop). It cuts long files into overlapping pieces, runs clips in parallel and resumes where it stopped.
+```
+GEMINI_API_KEY=… python3 tag.py CLIPS_DIR --player "#7, light blue, long dark hair"     # --dry: sizes only, sends nothing
+```
+It is not wired into `/highlight-reel` yet, and has only been tested against a stand-in server. It sends the small copies, with sound, to Google.
+
 ## Player profiles that learn
 Each processed game adds to a player's profile:
 - **Reference photos:** confirmed sightings, per kit. The next game's identification compares against them.

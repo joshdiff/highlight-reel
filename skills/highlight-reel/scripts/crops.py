@@ -63,11 +63,13 @@ if __name__ == '__main__':
         for r, (c, tiles) in enumerate(chunk):
             y = r * (TH + 20); d.text((4, y + 60), c[-12:], fill=(255, 255, 0), font=font)
             m = media.get(c, {}); t0, t1 = float(m.get('in', 0)), float(m.get('out') or m.get('duration') or 0)
+            times = hrstate._read(os.path.join(hrstate.sub('frames'), c, 'times.json'),
+                                  [round(t0 + (t1 - t0) * f, 3) for f in FRACS])   # games surveyed before times.json
             for i, (k, g) in enumerate(tiles):
                 im = Image.open(f'{F4}/{c}/frame_{k}.jpg'); S = im.width / 1280
                 tile = ImageOps.autocontrast(im.crop(crop_box(g, S)).resize((TW, TH)), cutoff=1)
                 sheet.paste(tile, (LW + i * TW, y + 18)); d.text((LW + i * TW + 3, y), f'f{k}.{i}', fill=(0, 255, 255), font=font)
-                meta[f'{c}:{i}'] = dict(frame=k, t=round(t0 + (t1 - t0) * FRACS[k], 3),
+                meta[f'{c}:{i}'] = dict(frame=k, t=times[k],
                                         box_src=[int(g['x0'] * S), int(g['y0'] * S), int(g['x1'] * S), int(g['y1'] * S)])
         sheet.save(os.path.join(OUT, f'crops_{s // ROWS + 1:02d}.jpg'), quality=88)
     json.dump(meta, open(os.path.join(OUT, 'crops_meta.json'), 'w'))

@@ -27,4 +27,4 @@ No UNKNOWN cameras; every long file is segmented (or tagged); `media.clips` hold
 ## Known gaps
 - **Unproven on real long recordings.** On a synthetic stand-in (one game's clips joined in shooting order with filler gaps), the segments covered the game's best plays only by taking ~50% of the file, with precision barely above random (78% vs 72% play). The first real continuous recording should be evaluated against short clips shot at the same game, before any tuning.
 - Signals are generic. Sport-specific detectors would sharpen recall: ball-through-hoop, a volleyball hitting the floor, a scoreboard change.
-- Very long files are decoded once at low resolution; a 90-minute 4K file takes several minutes.
+- Very long files are read once at low resolution, keyframes only when the camera stores one at least every second (`python3 $S/decode.py <file>` shows the spacing); otherwise every frame is decoded, which takes several minutes for a 90-minute 4K file.

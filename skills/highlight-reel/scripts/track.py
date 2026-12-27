@@ -11,9 +11,9 @@ keys it replaces, so punch-ins survive. Start x = the first rough key's x, or --
 has a decoy nearer the centre.
 
 Usage: track.py SHOTLIST.json [--x0 X] [--fps 8] [--team home|away|TEAM_ID]"""
-import os, sys, json, glob, subprocess, shutil
+import os, sys, json, glob, shutil
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import cv2, hrstate
+import cv2, decode, hrstate
 from detect import team_blobs
 from crops import players
 
@@ -33,9 +33,9 @@ def zoom_at(t):
 
 
 d = hrstate.tmp('track')
-subprocess.run([hrstate.tool('ffmpeg'), '-nostdin', '-v', 'error', '-ss', str(s['in']), '-i', m['path'],
+decode.run(['-ss', str(s['in']), '-i', m['path'],
                 '-t', str(end - s['in']), '-vf', f'fps={fps},scale=1280:-2', '-strict', 'unofficial',
-                f'{d}/f_%04d.jpg'], check=True)
+                f'{d}/f_%04d.jpg'])
 dense, held = [], 0
 for i, f in enumerate(sorted(glob.glob(d + '/f_*.jpg'))):
     im = cv2.imread(f); H, W = im.shape[:2]; t = round(s['in'] + i / fps, 3)

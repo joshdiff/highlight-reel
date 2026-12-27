@@ -1,7 +1,8 @@
 """Find candidate moments inside long continuous recordings (tripod/operator full halves, AI-camera
 full-match files) and add them to the game as clips (segments) that survey and find then work on.
 
-Signals, on a 0.5s grid over the whole file (one low-res decode + one audio decode, chunked in parallel):
+Signals, on a 0.5s grid over the whole file (one low-res decode, keyframes only when the
+file has them at least every second, + one audio decode, chunked in parallel):
   motion   — mean frame difference (play vs dead ball)
   crowd    — audio loudness (RMS dB) — cheers after scoring plays
   whistle  — share of audio energy in the 2.5–4.5 kHz whistle band
@@ -15,11 +16,11 @@ Usage:
       tags: rows with a time (seconds or [HH:]MM:SS) and an optional label/type column
 Writes media.clips["<file id>@<start s>"] = {file, path, in, out, score, signals, source}, plus
 media.files[<id>].segmented and a signal plot checks/segments_<file>.png."""
-import csv, json, os, re, subprocess, sys
+import csv, json, math, os, re, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import hrstate
+import decode, hrstate
 
 STEP = 0.5          # seconds per analysis bin
 VW, VH = 160, 90    # analysis frame size
@@ -37,22 +38,36 @@ def _seg_cfg():
 
 
 def _video_chunk(args):
-    path, t0, dur = args
-    p = subprocess.run([hrstate.tool('ffmpeg'), '-nostdin', '-v', 'error', '-hwaccel', 'videotoolbox',
-                        '-ss', f'{t0:.3f}', '-t', f'{dur:.3f}', '-i', path, '-an',
-                        '-vf', f'fps={1 / STEP},scale={VW}:{VH},format=gray', '-f', 'rawvideo', '-'],
-                       capture_output=True)
-    fr = np.frombuffer(p.stdout, np.uint8)
-    return fr[:len(fr) // (VW * VH) * VW * VH].reshape(-1, VH, VW).astype(np.float32)
+    path, t0, n, step, keys = args
+    raw = decode.run(keys + ['-ss', f'{t0:.3f}', '-t', f'{n * step:.3f}', '-i', path, '-an',
+                             '-vf', f'fps={1 / step}:start_time=0,scale={VW}:{VH},format=gray', '-f', 'rawvideo', '-'],
+                     capture=True)
+    fr = np.frombuffer(raw, np.uint8)
+    return fr[:len(fr) // (VW * VH) * VW * VH].reshape(-1, VH, VW)[:n]
 
 
 def video_motion(path, duration, workers=4):
-    n = max(1, min(workers * 2, int(duration // 120) or 1)); step = duration / n
+    """Mean frame difference per STEP bin. Chunks start on the sampling grid and are held to their exact
+    length, so bin i is second i*STEP of the file however many chunks came before it."""
+    step = STEP if decode.keys_every(path, STEP, duration) else 1.0
+    keys = decode.keys_every(path, step, duration)
+    if not keys:
+        step = STEP
+    total = max(1, math.ceil(duration / step)); n = max(1, min(workers * 2, int(duration // (20 if keys else 120)) or 1))
+    edges = [round(i * total / n) for i in range(n + 1)]
     with ThreadPoolExecutor(workers) as ex:
-        chunks = list(ex.map(_video_chunk, [(path, i * step, step) for i in range(n)]))
-    frames = np.concatenate([c for c in chunks if len(c)]) if any(len(c) for c in chunks) else np.zeros((1, VH, VW))
-    d = np.abs(np.diff(frames, axis=0)).mean(axis=(1, 2))
-    return np.concatenate([[d[0] if len(d) else 0], d])
+        chunks = list(ex.map(_video_chunk, [(path, a * step, b - a, step, keys) for a, b in zip(edges, edges[1:])]))
+    if not any(len(c) for c in chunks):
+        raise RuntimeError(f'no video frames read from {path}')
+    d, last = [], next(c[0] for c in chunks if len(c))
+    for c, a, b in zip(chunks, edges, edges[1:]):
+        fr = np.concatenate([last[None], c]).astype(np.int16)
+        d.append(np.pad(np.abs(np.diff(fr, axis=0)).mean(axis=(1, 2)), (0, b - a - len(c))))
+        last = c[-1] if len(c) else last
+    d = np.concatenate(d)
+    if len(d) > 1:
+        d[0] = d[1]
+    return np.repeat(d, round(step / STEP))
 
 
 def audio_signals(path):

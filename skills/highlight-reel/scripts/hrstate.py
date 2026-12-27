@@ -3,7 +3,7 @@
 Layout (under <output_folder>/_hr/, output_folder from the machine config):
   sessions/<name>/session.json        a day's queue: games + deliverables, priority
   games/<game id>/game.json           sport, sources, media.clips (segments), teams, calibration, stages
-  games/<game id>/{frames,frames_4k,src2fps,sheets,grids,checks,tmp}/      survey output (shared)
+  games/<game id>/{frames,frames_4k,src2fps,view,sheets,grids,checks,tmp}/      survey output (shared)
   games/<game id>/targets/<id>/find.json                                   a player or team to find
   games/<game id>/deliverables/<id>/deliv.json + {shotlists,reframes,checks}/   one output reel
   tmp/luts/                           cached .cube transforms (ffmpeg path)
@@ -48,7 +48,7 @@ GAME_STAGES = ['ingest', 'survey']
 TARGET_STAGES = ['find']
 DELIV_STAGES = {'ffmpeg': ['select', 'direct', 'finish', 'export'],
                 'resolve': ['select', 'direct', 'project', 'assemble', 'grade', 'title', 'export']}
-GAME_SUBDIRS = ['frames', 'frames_4k', 'src2fps', 'sheets', 'grids', 'checks', 'targets', 'deliverables']
+GAME_SUBDIRS = ['frames', 'frames_4k', 'src2fps', 'view', 'sheets', 'grids', 'checks', 'targets', 'deliverables']
 DELIV_SUBDIRS = ['shotlists', 'reframes', 'checks']
 FILES = {'game': 'game.json', 'target': 'find.json', 'deliv': 'deliv.json', 'session': 'session.json'}
 

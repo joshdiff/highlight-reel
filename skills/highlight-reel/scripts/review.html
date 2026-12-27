@@ -45,6 +45,8 @@ video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 #trim .rail{left:0;right:0;background:var(--raise)} #trim .sel{background:var(--mark)}
 #trim .h{position:absolute;top:3px;width:12px;height:28px;margin-left:-6px;padding:0;border-radius:4px;background:var(--ink);border:0;cursor:ew-resize}
 #trim .now{position:absolute;top:5px;width:2px;height:24px;background:var(--no);pointer-events:none}
+#found{display:grid;grid-template-columns:repeat(4,auto) 1fr;gap:2px 22px;margin:0;padding:10px 12px;background:var(--panel);border-radius:6px}
+#found div{min-width:0} #found dt{color:var(--soft);font-size:13px} #found dd{margin:0;font-weight:600} #found .why dd{font-weight:400}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 #approve{background:var(--go);border-color:var(--go);color:#0c2014;font-weight:600}
 #deny{background:var(--no);border-color:var(--no);color:#2b0b06;font-weight:600}
@@ -65,6 +67,15 @@ footer{grid-column:1/-1;border-top:1px solid var(--line);padding:10px 16px 14px;
 #reel li.drop{box-shadow:-3px 0 0 var(--mark)}
 #say{position:fixed;left:50%;bottom:128px;transform:translateX(-50%);background:var(--ink);color:#16181a;padding:9px 14px;border-radius:6px;max-width:80vw;overflow-wrap:anywhere}
 #say:empty{display:none}
+#setup{position:fixed;inset:0;z-index:2;background:var(--bg);overflow:auto;padding:32px 20px 0}
+#setup form{max-width:680px;margin:0 auto}
+#setup h1{font-size:22px;margin:0 0 4px} #setup fieldset{border:0;padding:0;margin:26px 0 0;min-width:0} #setup legend{font-weight:600;font-size:15px;padding:0;margin-bottom:8px}
+#setup .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 14px} #setup .grid label{display:block;color:var(--soft)} #setup .wide{grid-column:1/-1}
+#setup input[type=text],#setup .grid select{display:block;width:100%;margin-top:4px;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:8px 10px}
+#setup .pick{display:flex;flex-wrap:wrap;gap:8px} #setup .pick label{display:flex;gap:7px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:8px 12px;cursor:pointer}
+#setup .pick label:has(:checked){border-color:var(--mark);background:var(--raise)} #setup input{accent-color:var(--mark)} #plays2{margin-top:10px}
+#setup .end{position:sticky;bottom:0;background:var(--bg);border-top:1px solid var(--line);margin-top:28px;padding:14px 0 18px} #go{background:var(--go);border-color:var(--go);color:#0c2014;font-weight:600}
+#oops{color:var(--no);margin:0 0 10px} #setup .end p.soft{margin:10px 0 0}
 @media (max-width:1050px){body{grid-template-columns:240px minmax(0,1fr) 230px}}
 @media (max-width:800px){body{height:auto;display:block}aside .list{max-height:34vh}#screen{min-height:52vw;flex:none}header{flex-wrap:wrap}header h1{max-width:100%}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
@@ -72,14 +83,16 @@ footer{grid-column:1/-1;border-top:1px solid var(--line);padding:10px 16px 14px;
 </head>
 <body>
 <header><h1 id="title">Clip review</h1><div id="bar" role="progressbar" aria-label="Clips processed" aria-valuemin="0"><i></i></div>
+  <span id="for" class="soft"></span><button id="change">Change setup</button>
   <span id="count" class="num"></span><span id="eta" class="soft num"></span></header>
 
 <aside id="queue" aria-label="Plays"><div id="tabs"></div><ul class="list" id="plays"></ul></aside>
 
 <main>
   <div id="screen"><video id="v" playsinline preload="auto"></video><div id="blank"></div></div>
-  <div id="about"><p><b id="name"></b> <span id="why" class="soft"></span></p>
+  <div id="about"><p><b id="name"></b></p>
     <label class="soft">Play type <select id="action"></select></label></div>
+  <dl id="found" aria-label="What the model found"></dl>
   <div id="trim"><div class="rail"></div><div class="sel"></div><div class="now"></div>
     <button class="h" id="ha" role="slider" aria-label="Start of play"></button><button class="h" id="hb" role="slider" aria-label="End of play"></button></div>
   <div class="row soft"><span id="times" class="num"></span><span>Trimming here is optional. Resolve gets the full clip.</span></div>
@@ -98,11 +111,32 @@ footer{grid-column:1/-1;border-top:1px solid var(--line);padding:10px 16px 14px;
   <ol id="reel"></ol></footer>
 <div id="say" role="status"></div>
 
+<div id="setup" hidden><form id="ask" autocomplete="off">
+  <h1>What are we looking for?</h1><p class="soft" id="game"></p>
+  <fieldset><legend>Highlights of</legend><div class="pick">
+    <label><input type="radio" name="kind" value="player" checked>One player</label><label><input type="radio" name="kind" value="team">The whole team</label></div></fieldset>
+  <fieldset id="who"><legend>Player</legend><div class="grid">
+    <label class="wide">Saved players <select id="player_id"></select></label>
+    <label>Name <input type="text" id="q_name"></label><label>Shirt number <input type="text" id="q_number" inputmode="numeric" maxlength="4"></label>
+    <label>Position <input type="text" id="q_position" placeholder="Left wing"></label><label>Hair <input type="text" id="q_hair" placeholder="Long brown ponytail"></label>
+    <label>Boots <input type="text" id="q_footwear" placeholder="Pink"></label><label>Height or build <input type="text" id="q_build" placeholder="Taller than most teammates"></label>
+    <label class="wide">Anything else that stands out <input type="text" id="q_other" placeholder="White headband"></label></div></fieldset>
+  <fieldset><legend>Uniform in this game</legend><div class="grid">
+    <label>Team <input type="text" id="q_team" list="teams"></label><label>Shirt color <input type="text" id="q_shirt" list="shirts"></label>
+    <label>Shorts color (optional) <input type="text" id="q_shorts"></label><label>Undersleeves (optional) <input type="text" id="q_sleeves" placeholder="White"></label><label>Opponent's shirt color (optional) <input type="text" id="q_opponent"></label></div>
+    <datalist id="teams"></datalist><datalist id="shirts"></datalist></fieldset>
+  <fieldset><legend>Plays to find</legend><div class="pick">
+    <label><input type="radio" name="set" value="all" checked>All highlights</label><label><input type="radio" name="set" value="goal">Only goals</label><label><input type="radio" name="set" value="own">Choose</label></div>
+    <div class="pick" id="plays2" hidden></div></fieldset>
+  <div class="end"><p id="oops" role="alert" hidden></p><div class="row"><button id="go">Start checking clips</button><button type="button" id="back" hidden>Cancel</button><span id="ready" class="soft num"></span></div>
+    <p class="soft">Start sends the small copies and this description to Google Gemini. The player's name is not sent. Player details are saved only on this computer.</p></div>
+</form></div>
+
 <script>
 const $ = id => document.getElementById(id), v = $('v');
-const TABS = [['todo', 'To review'], ['kept', 'Approved'], ['skipped', 'Model skipped'], ['denied', 'Denied']];
-const STAGE = {waiting: 'Waiting', shrinking: 'Making the small copy', tagging: 'Looking for the player', done: 'Done', failed: 'Failed'};
-let S = null, plays = {}, tab = 'todo', cur = null, reelAt = -1, drag = null, dragging = null, sayT, seenList = '';
+const TABS = [['todo', 'Shortlist'], ['kept', 'Approved'], ['skipped', 'Model skipped'], ['denied', 'Denied']];
+const STAGE = {waiting: 'Waiting', shrinking: 'Making the small copy', tagging: 'Being checked by the model', done: 'Done', failed: 'Failed'};
+let O = null, asked = false, S = null, plays = {}, tab = 'todo', cur = null, reelAt = -1, drag = null, dragging = null, sayT, seenList = '';
 
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const sec = t => t.toFixed(1) + ' s';
@@ -112,7 +146,7 @@ const inReel = p => p.decision === 'approved' || p.decision === 'must';
 const group = p => inReel(p) ? 'kept' : p.decision ? 'denied' : p.model === 'drop' ? 'skipped' : 'todo';
 const label = p => p.action === 'other' ? 'Play' : cap(p.action);
 const inTab = t => Object.values(plays).filter(p => group(p) === t).sort((a, b) =>
-  (t === 'todo' ? (a.model === 'keep') - (b.model === 'keep') : 0) || a.clip.localeCompare(b.clip, undefined, {numeric: true}) || a.start - b.start);
+  (t === 'todo' ? (b.model === 'keep') - (a.model === 'keep') : 0) || a.clip.localeCompare(b.clip, undefined, {numeric: true}) || a.start - b.start);
 
 function say(t, ms = 3500) { $('say').textContent = t; clearTimeout(sayT); sayT = setTimeout(() => $('say').textContent = '', ms); }
 
@@ -128,7 +162,9 @@ async function load() {
   let s;
   try { s = await (await fetch('/state')).json(); }
   catch { $('phase').textContent = 'Disconnected'; $('problem').hidden = false; $('problem').textContent = 'The review program has stopped. Your choices are saved. Start it again to go on.'; return; }
+  if (S && JSON.stringify(S.setup) !== JSON.stringify(s.setup)) { cur = null; reelAt = -1; tab = 'todo'; }
   S = s; plays = Object.fromEntries(s.plays.map(p => [p.id, p]));
+  if (s.asking && !asked) { asked = true; openSetup(); }
   if (cur && !plays[cur]) cur = null;
   if (!cur && reelAt < 0) { const first = inTab(tab)[0]; if (first) return pick(first.id, false); }
   draw();
@@ -149,6 +185,7 @@ function draw() {
 }
 
 function emptyText() {
+  if (tab === 'todo' && S.progress.tagger === 'none') return 'No model has checked these clips yet.';
   if (tab === 'todo') return S.progress.running ? 'Nothing waiting for you. New plays appear here as clips finish.' : 'All caught up. Check "Model skipped" for missed plays, or finish the review.';
   return {kept: 'Plays you approve appear here and in the reel below.', skipped: 'Clips where the model found nothing appear here.', denied: 'Plays you deny appear here. You can bring them back.'}[tab];
 }
@@ -156,7 +193,7 @@ function emptyText() {
 function row(p) {
   const li = el('li'), b = el('button', 'play'); b.setAttribute('aria-current', p.id === cur);
   b.append(el('b', '', `${label(p)}, ${sec(p.end - p.start)}`));
-  const hint = p.decision === 'must' ? 'Must have' : p.decision === 'not_player' ? 'Not my player' : p.decision || !p.confidence ? '' :
+  const hint = p.decision === 'must' ? 'Must have' : p.decision === 'not_player' ? $('notme').firstChild.textContent : p.decision || !p.confidence ? '' :
     p.model === 'keep' ? `Likely, ${Math.round(p.confidence * 100)}%` : p.model === 'review' ? `Unsure, ${Math.round(p.confidence * 100)}%` : '';
   b.append(el('span', '', [p.clip, hint].filter(Boolean).join(' · '))); b.onclick = () => pick(p.id); li.append(b); return li;
 }
@@ -164,15 +201,17 @@ function row(p) {
 function drawWork() {
   const g = S.progress, all = Object.entries(g.clips), n = k => all.filter(([, c]) => c.stage === k).length;
   const done = n('done'), failed = n('failed'), left = all.length - done - failed;
-  $('title').textContent = S.title; document.title = `${inTab('todo').length} to review · ${S.title}`;
+  $('for').textContent = S.setup ? `${S.setup.title}, ${playsText(S.setup.plays)}` : ''; $('change').hidden = !S.can_ask || !S.setup;
+  $('ready').textContent = S.progress.tagger === 'none' && all.length ? `Small copies ready: ${done} of ${all.length}` : '';
+  $('title').textContent = S.title; document.title = `${inTab('todo').length} on the shortlist · ${S.title}`;
   $('bar').firstChild.style.width = all.length ? 100 * (done + failed) / all.length + '%' : 0;
   $('bar').setAttribute('aria-valuemax', all.length); $('bar').setAttribute('aria-valuenow', done + failed);
   $('count').textContent = all.length ? `${done} of ${all.length} clips ready` : '';
   const spent = g.now - g.started, fresh = g.fresh - left;
   $('eta').textContent = g.running && left && fresh >= 3 ? `about ${mins(spent / fresh * left)} left` : '';
-  $('phase').textContent = g.running ? 'Processing' : g.error ? 'Stopped' : left ? 'Not finished' : all.length ? (failed ? `Finished, ${failed} failed` : 'All clips processed') : 'Starting';
-  const facts = [['Small copies in progress', n('shrinking')], ['Being tagged', n('tagging')], ['Waiting', n('waiting')], ['Failed', failed]];
-  if (g.bytes) facts.push([g.tagger === 'none' ? 'Small copies made' : 'Sent for tagging', (g.bytes / 1e6).toFixed(1) + ' MB']);
+  $('phase').textContent = g.running ? 'Processing' : g.error ? 'Stopped' : left ? 'Not finished' : all.length ? (failed ? `Finished, ${failed} failed` : (g.tagger === 'none' ? 'Small copies ready' : 'All clips checked')) : 'Starting';
+  const facts = [['Small copies in progress', n('shrinking')], ['Being checked', n('tagging')], ['Waiting', n('waiting')], ['Failed', failed]];
+  if (g.bytes) facts.push([g.tagger === 'none' ? 'Small copies made' : 'Sent to the model', (g.bytes / 1e6).toFixed(1) + ' MB']);
   if (g.started) facts.push(['Time spent', mins(spent)]);
   $('facts').replaceChildren(...facts.flatMap(([a, b]) => [el('dt', '', a), el('dd', '', b)]));
   $('problem').hidden = !g.error; $('problem').textContent = g.error || '';
@@ -180,18 +219,22 @@ function drawWork() {
   $('stages').replaceChildren(...all.sort(([a, x], [b, y]) => rank[x.stage] - rank[y.stage] || (x.stage === 'done' ? (y.at || 0) - (x.at || 0) : 0) || a.localeCompare(b, undefined, {numeric: true})).map(([name, c]) => {
     const li = el('li', 'stage' + (c.stage === 'failed' ? ' failed' : ['shrinking', 'tagging'].includes(c.stage) && g.running ? ' live' : ''));
     const found = Object.values(plays).filter(p => p.clip === name && p.model !== 'drop').length;
-    li.append(el('b', '', name), el('span', '', c.stage === 'failed' ? `Failed: ${c.error}` : c.stage === 'done' && g.tagger !== 'none' ? `Done, ${found || 'no'} play${found === 1 ? '' : 's'} found` : STAGE[c.stage]));
+    li.append(el('b', '', name), el('span', '', c.stage === 'failed' ? `Failed: ${c.error}` : c.stage === 'done' && g.tagger !== 'none' ? `Done, ${found || 'no'} play${found === 1 ? '' : 's'} found` : c.stage === 'done' ? 'Small copy ready, not checked by a model' : STAGE[c.stage]));
     return li; }));
 }
 
 const P = () => plays[cur];
 const view = () => drag || P();                 // while a handle is dragged, show the drag, not the saved trim
 function drawPlay() {
-  const p = P(); $('blank').hidden = !!p; $('about').style.visibility = $('trim').style.visibility = $('times').parentElement.style.visibility = p ? '' : 'hidden';
+  const p = P(); $('blank').hidden = !!p; $('about').style.visibility = $('found').style.visibility = $('trim').style.visibility = $('times').parentElement.style.visibility = p ? '' : 'hidden';
   for (const id of ['approve', 'deny', 'must', 'notme', 'pp', 'clear']) $(id).disabled = !p;
-  $('undo').disabled = !S.undo;
-  if (!p) { v.removeAttribute('src'); $('blank').textContent = S.progress.running ? 'The first clips appear here as soon as they are ready.' : 'Nothing left to review here.'; return; }
-  $('name').textContent = p.clip; $('why').textContent = p.evidence;
+  $('undo').disabled = !S.undo; $('notme').firstChild.textContent = S.setup?.kind === 'team' ? 'Not my team' : 'Not my player';
+  if (!p) { v.removeAttribute('src'); $('blank').textContent = S.progress.tagger === 'none' ? 'Small copies only. You can judge clips here once a model has checked them.' : S.progress.running ? 'Clips appear here as soon as the model has checked them.' : 'Nothing left to review here.'; return; }
+  $('name').textContent = p.clip; 
+  const none = p.model === 'drop', facts = [[S.setup?.kind === 'team' ? 'Your team' : 'Your player', !p.visible ? 'Not seen' : {yes: 'In this play', unsure: 'Not sure', no: 'Seen, not in a play'}[p.involved]],
+    ['Play', none ? 'None found' : p.model_action === 'other' ? 'Other' : cap(p.model_action)], ['How sure', p.confidence == null ? 'Not given' : Math.round(p.confidence * 100) + '%'],
+    ['When', none ? 'Not given' : `${p.found[0].toFixed(1)} to ${sec(p.found[1])}`], ['Why', p.evidence || 'No reason given']];
+  $('found').replaceChildren(...facts.map(([a, b], i) => { const d = el('div', i === 4 ? 'why' : 'num'); d.append(el('dt', '', a), el('dd', '', b)); return d; }));
   if (!$('action').options.length) $('action').append(...S.actions.map(a => new Option(cap(a), a)));
   if (document.activeElement !== $('action')) $('action').value = p.action;
   $('clear').disabled = !p.decision; drawTrim();
@@ -276,13 +319,40 @@ $('action').onchange = e => { post('/change', {id: cur, action: e.target.value})
 $('playreel').onclick = () => { if (reelAt >= 0) { reelAt = -1; v.pause(); draw(); } else reelStep(0); };
 $('finish').onclick = async () => { const d = await post('/finish'); if (d) say(`Saved ${d.reel} play${d.reel === 1 ? '' : 's'} for the reel and ${d.maybe} under Maybe, in ${d.file}`, 12000); };
 addEventListener('keydown', e => {
-  if (e.metaKey || e.ctrlKey || e.altKey || e.target.tagName === 'SELECT' || !S) return;
+  if (!$('setup').hidden || e.metaKey || e.ctrlKey || e.altKey || e.target.tagName === 'SELECT' || !S) return;
   if ((e.key === ' ' || e.key === 'Enter') && e.target.tagName === 'BUTTON' && !e.target.closest('#plays, #reel') ) return;
   const step = d => { const l = inTab(tab), n = l[l.findIndex(p => p.id === cur) + d]; if (n) pick(n.id); };
   const k = {a: () => decide('approved'), d: () => decide('denied'), m: () => decide('must'), n: () => decide('not_player'), z: () => post('/undo'), ' ': toggle,
     ArrowDown: () => step(1), ArrowUp: () => step(-1), '[': () => move(-1), ']': () => move(1)}[e.key.length === 1 ? e.key.toLowerCase() : e.key];
   if (k && !e.repeat) { e.preventDefault(); k(); }
 });
+const F = ['name', 'number', 'position', 'hair', 'footwear', 'build', 'other', 'team', 'shirt', 'shorts', 'sleeves', 'opponent'];
+const playsText = l => l.length === 1 ? l[0] + 's only' : O && String(l) === String(O.highlights) ? 'all highlights' : l.join(', ');
+const radio = (n, val) => { const r = document.querySelector(`input[name=${n}][value=${val}]`); if (r) r.checked = true; };
+const chosen = n => document.querySelector(`input[name=${n}]:checked`).value;
+function shape() { $('who').hidden = chosen('kind') === 'team'; $('plays2').hidden = chosen('set') !== 'own';
+  const t = O.teams.find(t => t.name.toLowerCase() === $('q_team').value.trim().toLowerCase());
+  $('shirts').replaceChildren(...[...new Set(t ? t.shirts : O.teams.flatMap(t => t.shirts))].map(x => new Option(x, x))); }
+function usePlayer() { const p = O.players.find(p => p.id === $('player_id').value) || {}; for (const k of F.slice(0, 8)) $('q_' + k).value = p[k] ?? ''; shape(); }
+async function openSetup() {
+  O = await (await fetch('/setup')).json(); const l = O.last;
+  $('game').textContent = S.title; $('player_id').replaceChildren(...O.players.map(p => new Option(p.name + (p.number ? ` #${p.number}` : '') + (p.team ? `, ${p.team}` : ''), p.id)), new Option('New player', ''));
+  $('teams').replaceChildren(...O.teams.map(t => new Option(t.name, t.name)));
+  $('plays2').replaceChildren(...O.plays.filter(x => x !== 'other').map(x => { const e = el('label'), i = el('input'); i.type = 'checkbox'; i.value = x; i.checked = (l ? l.plays : O.highlights).includes(x); e.append(i, cap(x)); return e; }));
+  if (l?.player_id && O.players.some(p => p.id === l.player_id)) $('player_id').value = l.player_id;
+  usePlayer();
+  if (l) { radio('kind', l.kind); radio('set', String(l.plays) === String(O.highlights) ? 'all' : String(l.plays) === 'goal' ? 'goal' : 'own'); for (const k of ['team', 'shirt', 'shorts', 'sleeves', 'opponent']) $('q_' + k).value = l[k] || ''; }
+  $('oops').hidden = O.key; if (!O.key) $('oops').textContent = 'No Gemini key found on this computer. Set GEMINI_API_KEY and start this page again. Small copies are being made meanwhile.';
+  $('go').disabled = !O.key; $('back').hidden = !S?.setup; shape(); v.pause(); $('setup').hidden = false; for (const e of document.querySelectorAll('header, aside, main, footer')) e.inert = true;
+}
+function closeSetup() { $('setup').hidden = true; for (const e of document.querySelectorAll('header, aside, main, footer')) e.inert = false; }
+$('player_id').onchange = usePlayer; $('ask').onchange = shape; $('back').onclick = closeSetup; $('change').onclick = openSetup;
+$('ask').onsubmit = async e => { e.preventDefault(); $('go').disabled = true;
+  const d = Object.fromEntries(F.map(k => [k, $('q_' + k).value])); d.kind = chosen('kind'); d.player_id = $('player_id').value; const set = chosen('set');
+  d.plays = set === 'all' ? O.highlights : set === 'goal' ? ['goal'] : [...document.querySelectorAll('#plays2 input:checked')].map(i => i.value);
+  try { const r = await fetch('/start', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(d)}), a = await r.json(); if (!r.ok) throw Error(a.error); closeSetup(); await load(); }
+  catch (x) { $('oops').hidden = false; $('oops').textContent = x.message; }
+  $('go').disabled = false; };
 (async function poll() { if (!drag && !dragging) await load(); setTimeout(poll, 1000); })();
 frame();
 </script>

@@ -5,13 +5,14 @@ small proxy (1280 px, at most 30 fps, H.264, audio kept) that travels inside the
 wait for and nothing stored at Google's end to clean up. Files longer than --chunk seconds are cut into
 overlapping chunks, and times are always reported in seconds of the ORIGINAL file.
 
-Usage: python3 tag.py CLIPS_DIR|FILE... --player "TEXT" [--out DIR] [--model gemini-3.8-flash] [--fps 5]
+Usage: python3 tag.py CLIPS_DIR|FILE... --player "TEXT"|--setup FILE [--out DIR] [--model gemini-3.8-flash] [--fps 5]
          [--detail high|low] [--min-confidence 0.7] [--chunk 40] [--jobs 8] [--keep DIR] [--tagger gemini|none] [--dry]
   --player   number, kit, position, anything distinctive
+  --setup    setup.json from the review page's first screen (setup.py): who, uniform and which plays
   --detail   high = 280 tokens per frame (reads shirt numbers better), low = 70 (about a quarter of the cost)
   --keep     save the proxies in DIR (review.py plays them); a proxy already there is reused
-  --tagger   none = no model: every clip is listed as "review" for a person to judge. A new model is one more
-             function in TAGGERS
+  --tagger   none = no model: only makes the small copies, so tagging later starts at once. review.py doesn't offer
+             these clips for judging. A new model is one more function in TAGGERS
   --dry      make the proxies and report sizes; send nothing
 The gemini tagger needs GEMINI_API_KEY in the environment.
 
@@ -22,7 +23,7 @@ import argparse, base64, csv, hashlib, json, math, os, random, shutil, sys, temp
 import urllib.error, urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import cameras, decode, hrstate
+import cameras, decode, hrstate, setup
 
 API = os.environ.get('GEMINI_API_BASE', 'https://generativelanguage.googleapis.com/v1beta')
 OVERLAP = 5                     # seconds shared by neighbouring chunks, so a play on the cut is seen whole once
@@ -31,23 +32,18 @@ PROXY_FPS = 30                  # smooth enough to judge a play by eye; the mode
 FIELDS = ['clip', 'decision', 'visible', 'involved', 'action', 'start', 'end', 'confidence', 'evidence']
 
 SCHEMA = {'type': 'object', 'required': ['visible', 'moments'], 'properties': {
-    'visible': {'type': 'boolean', 'description': 'the described player can be seen at any point'},
-    'moments': {'type': 'array', 'description': 'plays the player may be part of, in time order; empty if none',
+    'visible': {'type': 'boolean', 'description': 'the described player or team can be seen at any point'},
+    'moments': {'type': 'array', 'description': 'the requested plays, in time order; empty if none',
                 'items': {'type': 'object',
                           'required': ['involved', 'action', 'start', 'end', 'confidence', 'evidence'], 'properties': {
         'involved': {'type': 'string', 'enum': ['yes', 'no', 'unsure']},
-        'action': {'type': 'string', 'enum': ['goal', 'assist', 'shot', 'save', 'dribble', 'pass', 'cross', 'tackle',
-                                              'interception', 'header', 'celebration', 'other']},
+        'action': {'type': 'string', 'enum': setup.PLAYS},
         'start': {'type': 'number', 'description': 'seconds from the start of this video'},
         'end': {'type': 'number', 'description': 'seconds from the start of this video'},
-        'confidence': {'type': 'number', 'description': '0 to 1: that this is the described player doing this'},
-        'evidence': {'type': 'string', 'description': 'what identifies the player and the action, one sentence'}}}}}}
+        'confidence': {'type': 'number', 'description': '0 to 1: that this is the described player or team doing this'},
+        'evidence': {'type': 'string', 'description': 'what identifies the player or team, and the action, one sentence'}}}}}}
 
-PROMPT = """This is {dur:.1f} seconds of a soccer game. Find every play that involves this player: {player}
-
-Report a play from its first touch to its outcome, with start and end in seconds from the start of the video.
-Identify the player by what you can see (number, kit, hair, boots, build). Teammates wear the same kit, so if the
-number is not readable and nothing else singles the player out, answer "unsure" with a low confidence. Do not guess."""
+PROMPT = "This is {dur:.1f} seconds of a soccer game. "
 
 
 def spans(dur, chunk):
@@ -80,7 +76,7 @@ def gemini(proxy, dur, o):
     body = {'contents': [{'parts': [
                 {'inlineData': {'mimeType': 'video/mp4', 'data': base64.b64encode(open(proxy, 'rb').read()).decode()},
                  'videoMetadata': {'fps': o.fps}},
-                {'text': PROMPT.format(dur=dur, player=o.player)}]}],
+                {'text': PROMPT.format(dur=dur) + o.ask}]}],
             'generationConfig': {'mediaResolution': f'MEDIA_RESOLUTION_{o.detail.upper()}',
                                  'responseFormat': {'text': {'mimeType': 'APPLICATION_JSON', 'schema': SCHEMA}}}}
     req = urllib.request.Request(f'{API}/models/{o.model}:generateContent', json.dumps(body).encode(),
@@ -113,20 +109,20 @@ def no_model(proxy, dur, o):
 TAGGERS = {'gemini': gemini, 'none': no_model}
 
 
-def decide(visible, m, cutoff):
-    if not visible or m['involved'] == 'no':
+def decide(visible, m, cutoff, plays):
+    if not visible or m['involved'] == 'no' or m['action'] not in plays:
         return 'drop'
     return 'keep' if m['involved'] == 'yes' and m['confidence'] >= cutoff else 'review'
 
 
-def combine(parts, dur, cutoff):
+def combine(parts, dur, cutoff, plays=setup.PLAYS):
     """One record per file from its chunks' answers. A play seen by two chunks is kept once (surer answer)."""
     moments = []
     for t0, length, visible, found, _ in parts:
         for m in found:
             s = min(max(0.0, float(m['start'])), length); e = min(max(s, float(m['end'])), length)
             m = {**m, 'start': round(t0 + s, 2), 'end': round(min(dur, t0 + e), 2)}
-            m['decision'] = decide(visible, m, cutoff)
+            m['decision'] = decide(visible, m, cutoff, plays)
             twin = next((x for x in moments if min(x['end'], m['end']) - max(x['start'], m['start'])
                          > 0.5 * min(x['end'] - x['start'], m['end'] - m['start'])
                          and x['action'] == m['action']), None)
@@ -156,7 +152,7 @@ def save(out, tags):
 
 def main():
     p = argparse.ArgumentParser(usage=__doc__.split('Usage: ')[1])
-    p.add_argument('src', nargs='+'); p.add_argument('--player', default=''); p.add_argument('--out')
+    p.add_argument('src', nargs='+'); p.add_argument('--player', default=''); p.add_argument('--setup'); p.add_argument('--out')
     p.add_argument('--model', default='gemini-3.8-flash'); p.add_argument('--fps', type=float, default=5)
     p.add_argument('--detail', choices=['high', 'low'], default='high')
     p.add_argument('--min-confidence', type=float, default=0.7)
@@ -164,8 +160,13 @@ def main():
     p.add_argument('--keep'); p.add_argument('--tagger', choices=list(TAGGERS), default='gemini')
     p.add_argument('--dry', action='store_true')
     o = p.parse_args(); o.key = os.environ.get('GEMINI_API_KEY', '')
-    if o.tagger == 'gemini' and not o.dry and not (o.key and o.player):
-        sys.exit('tag: set GEMINI_API_KEY and give --player "number, kit, position…" (or use --dry)')
+    s = hrstate._read(o.setup, None) if o.setup else None
+    if o.setup and not s:
+        sys.exit(f'tag: cannot read {o.setup}')
+    s = s or {'kind': 'player', 'shirt': '', 'plays': setup.PLAYS, 'other': o.player}
+    o.ask = setup.describe(s)
+    if o.tagger == 'gemini' and not o.dry and not (o.key and (o.player or o.setup)):
+        sys.exit('tag: set GEMINI_API_KEY and give --player "number, kit, position…" or --setup FILE (or use --dry)')
     if o.chunk <= OVERLAP or not 0 < o.fps <= 24:
         sys.exit(f'tag: --chunk must be over {OVERLAP} s and --fps between 0 and 24')
     files = cameras.files_in(o.src)
@@ -176,10 +177,10 @@ def main():
         sys.exit('tag: two clips share a name; tag their folders separately')
     out = o.out or os.path.dirname(os.path.abspath(files[0])); os.makedirs(out, exist_ok=True)
     tags = hrstate._read(os.path.join(out, 'tags.json'), {})
-    setting = hashlib.sha1(json.dumps([o.tagger, o.player, o.model, o.fps, o.detail, o.min_confidence, o.chunk]).encode()).hexdigest()[:12]
+    setting = hashlib.sha1(json.dumps([o.tagger, o.ask, o.model, o.fps, o.detail, o.min_confidence, o.chunk]).encode()).hexdigest()[:12]
 
     def stamp(f):
-        s = os.stat(f); return [s.st_size, int(s.st_mtime), setting]
+        x = os.stat(f); return [x.st_size, int(x.st_mtime), setting]
     todo = [f for f in files if o.dry or tags.get(os.path.basename(f), {}).get('stamp') != stamp(f)]
     tmp = tempfile.mkdtemp(prefix='hrtag_'); gate = threading.Semaphore(3)      # 3 encodes at once, many requests
     sent = {'bytes': 0, 'tokens': 0}; lock = threading.Lock(); t_start = time.time()
@@ -244,7 +245,7 @@ def main():
                 if left[f] or f in bad or o.dry:
                     continue
                 ordered = sorted(parts[f], key=lambda x: x[0])
-                tags[name] = {**combine(ordered, durs[f], o.min_confidence), 'path': os.path.abspath(f),
+                tags[name] = {**combine(ordered, durs[f], o.min_confidence, s['plays']), 'path': os.path.abspath(f), 'tagger': o.tagger,
                               'duration': round(durs[f], 3), 'stamp': stamp(f)}
                 if o.keep:
                     tags[name]['proxies'] = [{'file': p[4], 'at': p[0], 'length': round(p[1], 3)} for p in ordered]

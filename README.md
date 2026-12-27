@@ -39,12 +39,14 @@ Player profiles get smarter with every game: reference photos, which identifying
 | `/hr-project`, `/hr-assemble`, `/hr-grade`, `/hr-title` | Deliverable stages (Resolve path) |
 
 ## Live clip review (experimental)
-A page that opens in your browser and shows every clip's progress while a folder is processed. Approve or deny each play as soon as it is ready, watch the reel build up along the bottom, and finish with an ordered list of picks.
+A page that opens in your browser, asks what to look for, and then shows only the plays a model found, for you to approve or deny while the rest are still processing. The reel builds up along the bottom.
 ```
 cd skills/highlight-reel/scripts
-python3 review.py CLIPS_DIR --tagger none                                              # no model: judge every clip yourself
-GEMINI_API_KEY=… python3 review.py CLIPS_DIR --player "#7, light blue, long dark hair"  # Gemini finds the plays first
+GEMINI_API_KEY=… python3 review.py CLIPS_DIR            # asks: one player or the team, uniform, which plays
+python3 review.py CLIPS_DIR --tagger none               # only prepare the small copies; nothing can be judged yet
 ```
+- The first screen uses your saved players and teams (`~/.hr_work/library/`) and saves changes there. Uniform colours are asked per game. The model gets the number, uniform and look, not the name.
+- Each reel (a player, the team, only goals…) keeps its own choices, so one game can feed several.
 - The page is served from your computer only and plays small copies kept in `~/.hr_work/review/`, so it works with the footage drive unplugged once they are made (`--no-tag` reopens a review). Delete a folder there when you're done with it.
 - Choices are saved on every click and survive tagging again.
 - "Finish review" writes `picks.json`: the full original clips with suggested trims, in order. The Resolve step doesn't read it yet.

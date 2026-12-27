@@ -1,28 +1,39 @@
 """Live review: tag a folder of clips and judge them in the browser while the rest are still processing.
 
-Usage: python3 review.py CLIPS_DIR [--player "TEXT"] [--tagger gemini|none] [--no-open] [--port 8765] [tag.py options]
-       python3 review.py CLIPS_DIR --no-tag        open an earlier review without processing anything
+Usage: python3 review.py CLIPS_DIR [--player "TEXT"|--tagger none] [--no-open] [--port 8765] [tag.py options]
+       python3 review.py CLIPS_DIR --no-tag        open the last review without processing anything
 
-Starts tag.py on the folder and opens a page served from this computer only. Each clip appears as soon as it is
+Opens a page served from this computer only. It first asks what to look for (setup.py): one player or the team, the
+uniform, and which plays; small copies are made meanwhile. Start then runs tag.py with those answers. Each clip appears as soon as it is
 tagged and plays from its small copy, so the originals can sit on a slow drive (or be unplugged once the
-copies exist). --tagger none skips the model: every clip is listed for you to judge.
+copies exist). A clip can only be judged once a model has checked it, and what the model found is shown beside it.
+--player skips the questions. --tagger none only makes the small copies ahead of time; those clips stay locked until a run with a model.
 
 Everything is kept in $HR_HOME/review/<folder>-<id>/ :
-  proxies/      small copies            tags.json, progress.json   written by tag.py, never by this script
+  proxies/      small copies, shared by every reel of this game          last.json   the last reel worked on
+  reels/<who>--<plays>/  one per setup, each with its own setup.json and the files below (in the main folder with --player)
+  tags.json, progress.json   written by tag.py, never by this script
   review.json   your choices            written here only, on every click: tagging again can't change them
   picks.json    the result, written by "Finish review": approved plays in order, each with its full original clip and a suggested trim, plus
                 the undecided ones under "maybe". Nothing reads it yet; the Resolve step will."""
-import hashlib, json, os, re, subprocess, sys, threading, time, webbrowser
+import hashlib, json, os, re, signal, subprocess, sys, threading, time, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import unquote
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import hrstate, tag
+import hrstate, setup, tag
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TARGET_S = 60
 MIN_S = 0.3
 DECISIONS = (None, 'approved', 'must', 'denied', 'not_player')
 IN_REEL = ('approved', 'must')
+
+
+def checked(t):
+    """A model has looked at this clip (or at the clip this play came from)."""
+    return t.get('tagger', 'none') != 'none'
+
+
 ACTIONS = tag.SCHEMA['properties']['moments']['items']['properties']['action']['enum']
 
 
@@ -40,14 +51,15 @@ class Review:
     def plays(self):
         tags = hrstate._read(os.path.join(self.out, 'tags.json'), {})
         chosen = self.mine['plays']; out = {}
+        chosen = {pid: p for pid, p in chosen.items() if checked(p)}
         for pid, p in chosen.items():
             t = tags.get(p['clip'], {})
             out[pid] = {**p, 'duration': t.get('duration', p['duration']), 'proxies': t.get('proxies') or p['proxies']}
         for clip, t in tags.items():
-            if not t.get('proxies'):
+            if not t.get('proxies') or not checked(t):
                 continue
-            nothing = {'action': 'other', 'start': 0, 'end': t['duration'], 'confidence': None, 'decision': 'drop',
-                       'evidence': 'No play by this player found' if t.get('visible') else 'Player not seen in this clip'}
+            nothing = {'involved': 'no', 'action': 'other', 'start': 0, 'end': t['duration'], 'confidence': None, 'decision': 'drop',
+                       'evidence': 'None of the plays you asked for' if t.get('visible') else 'Not seen in this clip'}
             for m in t.get('moments') or [nothing]:
                 pid = f"{clip}@{m['start']:.2f}"
                 if pid in out or any(p['clip'] == clip and min(p['found'][1], m['end']) - max(p['found'][0], m['start'])
@@ -56,7 +68,8 @@ class Review:
                 end = min(t['duration'], max(m['end'], m['start'] + MIN_S))
                 out[pid] = {'id': pid, 'clip': clip, 'path': t['path'], 'duration': t['duration'], 'proxies': t['proxies'],
                             'start': max(0, min(m['start'], end - MIN_S)), 'end': end, 'found': [m['start'], end],
-                            'action': m['action'] or 'other', 'model': m['decision'], 'confidence': m['confidence'],
+                            'action': m['action'] or 'other', 'tagger': t['tagger'], 'visible': t['visible'],
+                            'involved': m['involved'], 'model_action': m['action'], 'model': m['decision'], 'confidence': m['confidence'],
                             'evidence': m['evidence'], 'decision': None}
         for p in out.values():        # play from the small copy that covers most of the play
             p['proxy'] = max(p['proxies'], key=lambda x: min(x['at'] + x['length'], p['end']) - max(x['at'], p['start']))
@@ -114,9 +127,10 @@ class Review:
 
     def reorder(self, ids):
         with self.lock:
-            if sorted(ids) != sorted(self.mine['order']):
+            plays = self.plays(); hidden = [i for i in self.mine['order'] if i not in plays]
+            if sorted([*ids, *hidden]) != sorted(self.mine['order']):
                 raise ValueError('the reel changed meanwhile, try again')
-            self._remember(); self.mine['order'] = list(ids); self._save()
+            self._remember(); self.mine['order'] = [*ids, *hidden]; self._save()
 
     def undo(self):
         with self.lock:
@@ -136,13 +150,17 @@ class Review:
 
 
 class Tagging:
-    """The tag.py run this page started."""
+    """The tag.py run this page started, in its own process group so that stopping it stops its ffmpegs too."""
 
-    def __init__(self, args, out):
+    def __init__(self, args, out, proxies):
         self.log = os.path.join(out, 'tag.log'); self.p = None
         if args is not None:
             self.p = subprocess.Popen([sys.executable, os.path.join(HERE, 'tag.py'), *args, '--out', out, '--keep',
-                                       os.path.join(out, 'proxies')], stdout=open(self.log, 'w'), stderr=subprocess.STDOUT)
+                                       proxies], stdout=open(self.log, 'w'), stderr=subprocess.STDOUT, start_new_session=True)
+
+    def stop(self):
+        if self.p and self.p.poll() is None:
+            os.killpg(self.p.pid, signal.SIGTERM); self.p.wait()
 
     def state(self, out):
         g = hrstate._read(os.path.join(out, 'progress.json'), {'clips': {}})
@@ -153,7 +171,40 @@ class Tagging:
         return g
 
 
-def handler(rv, tagging, port, title):
+class App:
+    """One folder of clips: its small copies, and the reel being worked on."""
+
+    def __init__(self, base, src, rest, ask, no_tag):
+        self.base, self.src, self.rest, self.lock = base, src, rest, threading.Lock()
+        self.proxies = os.path.join(base, 'proxies'); os.makedirs(self.proxies, exist_ok=True)
+        self.last = hrstate._read(os.path.join(base, 'last.json'), None)
+        self.asking = ask                                  # nothing is checked until the first screen is answered
+        self.setup = self.last if no_tag else None
+        out = self.reel_dir(self.last) if no_tag and self.last else base
+        self.run(None if no_tag else [*rest, *(['--tagger', 'none'] if ask else [])], out)
+
+    def reel_dir(self, s):
+        return os.path.join(self.base, 'reels', setup.reel_id(s))
+
+    def run(self, args, out):
+        os.makedirs(out, exist_ok=True); f = os.path.join(out, 'progress.json')
+        if args is not None and os.path.exists(f):
+            os.remove(f)                                   # don't show the last run's
+        self.rv = Review(out); self.tagging = Tagging(None if args is None else [self.src, *args], out, self.proxies)
+
+    def start(self, d):
+        with self.lock:
+            if self.src is None:
+                raise ValueError('This review was opened without its clips. Start it again without --no-tag')
+            if not os.environ.get('GEMINI_API_KEY'):
+                raise ValueError('No Gemini key found. Set GEMINI_API_KEY, then start this page again')
+            s = setup.accept(d); out = self.reel_dir(s); self.tagging.stop()
+            hrstate._write(os.path.join(out, 'setup.json'), s); hrstate._write(os.path.join(self.base, 'last.json'), s)
+            self.last = self.setup = s; self.asking = False
+            self.run([*self.rest, '--setup', os.path.join(out, 'setup.json')], out)
+
+
+def handler(app, port, title):
     hosts = {f'127.0.0.1:{port}', f'localhost:{port}'}
 
     class H(BaseHTTPRequestHandler):
@@ -185,16 +236,19 @@ def handler(rv, tagging, port, title):
                 return
             if self.path == '/':
                 return self.send(open(os.path.join(HERE, 'review.html'), 'rb').read(), 'text/html; charset=utf-8')
+            if self.path == '/setup':
+                return self.send({**setup.options(), 'last': app.last, 'key': bool(os.environ.get('GEMINI_API_KEY'))})
             if self.path == '/state':
+                rv, tagging = app.rv, app.tagging
                 with rv.lock:
                     plays = rv.plays(); ids, over, total = rv.reel(plays)
                     for p in plays.values():
                         p.pop('proxies'); p.pop('path')
-                    return self.send({'title': title, 'target': TARGET_S, 'actions': ACTIONS, 'plays': list(plays.values()),
+                    return self.send({'title': title, 'asking': app.asking, 'setup': app.setup, 'can_ask': app.src is not None, 'target': TARGET_S, 'actions': ACTIONS, 'plays': list(plays.values()),
                                       'order': ids, 'over': over, 'total': total, 'undo': len(rv.undo_stack),
                                       'progress': tagging.state(rv.out)})
             m = re.fullmatch(r'/media/([a-z0-9-]+\.mp4)', unquote(self.path))
-            f = m and os.path.join(rv.out, 'proxies', m.group(1))
+            f = m and os.path.join(app.proxies, m.group(1))
             if not f or not os.path.isfile(f):
                 return self.send({'error': 'not found'}, code=404)
             size = os.path.getsize(f); r = re.fullmatch(r'bytes=(\d+)-(\d*)', self.headers.get('Range', ''))
@@ -213,8 +267,10 @@ def handler(rv, tagging, port, title):
             if not self.ok_host():
                 return
             try:
-                d = json.loads(body or b'{}'); done = {}
-                if self.path == '/change':
+                d = json.loads(body or b'{}'); done = {}; rv = app.rv
+                if self.path == '/start':
+                    app.start(d)
+                elif self.path == '/change':
                     rv.change(d['id'], d)
                 elif self.path == '/order':
                     rv.reorder(d['order'])
@@ -250,16 +306,13 @@ def main(a):
         sys.exit(f'review: no folder at {src} (is the drive connected?)')
     if no_tag and not os.path.isdir(out):
         sys.exit('review: nothing to open, this folder has not been processed yet')
-    os.makedirs(os.path.join(out, 'proxies'), exist_ok=True)
     try:
         srv = ThreadingHTTPServer(('127.0.0.1', port), BaseHTTPRequestHandler)
     except OSError:
         srv = ThreadingHTTPServer(('127.0.0.1', 0), BaseHTTPRequestHandler)     # port taken, e.g. another review
     srv.daemon_threads = True; port = srv.server_address[1]
-    if not no_tag and os.path.exists(os.path.join(out, 'progress.json')):
-        os.remove(os.path.join(out, 'progress.json'))                           # don't show the last run's
-    tagging = Tagging(None if no_tag else [src, *rest], out)
-    srv.RequestHandlerClass = handler(Review(out), tagging, port, os.path.basename(src))
+    app = App(out, None if no_tag else src, rest, not no_tag and '--player' not in rest and '--tagger' not in rest, no_tag)
+    srv.RequestHandlerClass = handler(app, port, os.path.basename(src))
     url = f'http://127.0.0.1:{port}/'; print(f'Review page: {url}\nChoices are saved in {out}\nCtrl-C to stop.', flush=True)
     if not no_open:
         webbrowser.open(url)
@@ -268,8 +321,7 @@ def main(a):
     except KeyboardInterrupt:
         pass
     finally:
-        if tagging.p and tagging.p.poll() is None:
-            tagging.p.terminate()
+        app.tagging.stop()
 
 
 if __name__ == '__main__':

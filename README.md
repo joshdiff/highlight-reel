@@ -46,6 +46,7 @@ GEMINI_API_KEY=… python3 review.py CLIPS_DIR            # asks: one player or 
 python3 review.py CLIPS_DIR --tagger none               # only prepare the small copies; nothing can be judged yet
 ```
 - The first screen uses your saved players and teams (`~/.hr_work/library/`) and saves changes there. Uniform colours are asked per game. The model gets the number, uniform and look, not the name.
+- The same pass can tag every good play in the game, by both teams, with play type and shirt number ("Whole game" tab, and `plays.csv` when you finish). Numbers the model can't read stay empty for you to fill in, and "possibly" your player is kept apart from a sure match.
 - Each reel (a player, the team, only goals…) keeps its own choices, so one game can feed several.
 - The page is served from your computer only and plays small copies kept in `~/.hr_work/review/`, so it works with the footage drive unplugged once they are made (`--no-tag` reopens a review). Delete a folder there when you're done with it.
 - Choices are saved on every click and survive tagging again.

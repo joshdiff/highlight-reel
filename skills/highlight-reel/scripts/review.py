@@ -15,8 +15,9 @@ Everything is kept in $HR_HOME/review/<folder>-<id>/ :
   tags.json, progress.json   written by tag.py, never by this script
   review.json   your choices            written here only, on every click: tagging again can't change them
   picks.json    the result, written by "Finish review": approved plays in order, each with its full original clip and a suggested trim, plus
-                the undecided ones under "maybe". Nothing reads it yet; the Resolve step will."""
-import hashlib, json, os, re, signal, subprocess, sys, threading, time, webbrowser
+                the undecided ones under "maybe", and the whole game's plays under "game" (also in
+                plays.csv, for a spreadsheet). Nothing reads it yet; the Resolve step will."""
+import csv, hashlib, json, os, re, signal, subprocess, sys, threading, time, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import unquote
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -41,8 +42,9 @@ class Review:
     """tags.json (the model) + review.json (the person) → one list of plays. The person's record holds a full
     copy of the play it is about, so it survives tagging again with other settings."""
 
-    def __init__(self, out):
-        self.out = out; self.lock = threading.RLock(); self.undo_stack = []
+    def __init__(self, out, reel=None):
+        self.out = out; self.setup = reel or {}; self.everyone = self.setup.get('everyone', [])       # plays tagged for the whole game, whoever makes them
+        self.lock = threading.RLock(); self.undo_stack = []
         self.mine = hrstate._read(os.path.join(out, 'review.json'), {'plays': {}, 'order': []})
 
     def _save(self):
@@ -61,8 +63,8 @@ class Review:
             nothing = {'involved': 'no', 'action': 'other', 'start': 0, 'end': t['duration'], 'confidence': None, 'decision': 'drop',
                        'evidence': 'None of the plays you asked for' if t.get('visible') else 'Not seen in this clip'}
             for m in t.get('moments') or [nothing]:
-                pid = f"{clip}@{m['start']:.2f}"
-                if pid in out or any(p['clip'] == clip and min(p['found'][1], m['end']) - max(p['found'][0], m['start'])
+                pid = f"{clip}@{m['start']:.2f}-{m['action']}"
+                if pid in out or any(p['clip'] == clip and p.get('model_action') == m['action'] and min(p['found'][1], m['end']) - max(p['found'][0], m['start'])
                                      > 0.5 * min(p['found'][1] - p['found'][0], m['end'] - m['start']) for p in chosen.values()):
                     continue
                 end = min(t['duration'], max(m['end'], m['start'] + MIN_S))
@@ -70,7 +72,13 @@ class Review:
                             'start': max(0, min(m['start'], end - MIN_S)), 'end': end, 'found': [m['start'], end],
                             'action': m['action'] or 'other', 'tagger': t['tagger'], 'visible': t['visible'],
                             'involved': m['involved'], 'model_action': m['action'], 'model': m['decision'], 'confidence': m['confidence'],
-                            'evidence': m['evidence'], 'decision': None}
+                            'evidence': m['evidence'], 'decision': None, 'team': m.get('team', 'unsure'),
+                            'number': m.get('number') or '', 'sure': m.get('sure'), 'who': m.get('who', 'other'), 'tag': None}
+        for p in out.values():
+            if p.get('who_set'):                     # the person said who it is, which outranks the model
+                p['who'] = p['who_set']
+                p['model'] = 'keep' if p['who'] == 'player' and p['action'] in self.setup.get('plays', ACTIONS) else 'drop'
+            p['game'] = p['action'] in self.everyone and p['model_action'] is not None
         for p in out.values():        # play from the small copy that covers most of the play
             p['proxy'] = max(p['proxies'], key=lambda x: min(x['at'] + x['length'], p['end']) - max(x['at'], p['start']))
         return out
@@ -95,11 +103,29 @@ class Review:
             p = self.plays().get(pid)
             if not p:
                 raise ValueError('that play is not in the list any more')
-            p.pop('proxy'); was = p['decision']
+            p.pop('proxy'); p.pop('game'); was = p['decision']
             if 'decision' in new:
                 if new['decision'] not in DECISIONS:
                     raise ValueError('unknown decision')
                 p['decision'] = new['decision']
+            if 'tag' in new:                         # is the whole-game tag right? says nothing about the reel
+                if new['tag'] not in (None, 'right', 'wrong'):
+                    raise ValueError('unknown answer')
+                p['tag'] = new['tag']
+            if 'team' in new:
+                if new['team'] not in ('ours', 'opponents', 'unsure'):
+                    raise ValueError('unknown team')
+                p['team'] = new['team']
+            if 'number' in new:
+                if not re.fullmatch(r'\d{0,3}', str(new['number'])):
+                    raise ValueError('a shirt number has up to 3 digits')
+                p['number'] = str(new['number'])
+            if 'who' in new:
+                if new['who'] not in ('player', 'other'):
+                    raise ValueError('unknown player')
+                p['who_set'] = new['who']
+                if new['who'] == 'player':
+                    p['team'] = 'ours'; p['number'] = self.setup.get('number') or p['number']
             if 'action' in new:
                 if new['action'] not in ACTIONS:
                     raise ValueError('unknown play type')
@@ -142,11 +168,26 @@ class Review:
             plays = self.plays(); ids, over, total = self.reel(plays)
             row = lambda p: {k: p[k] for k in ('id', 'clip', 'path', 'duration', 'start', 'end', 'action', 'decision', 'evidence')}
             maybe = [p for p in plays.values() if p['decision'] is None and p['model'] != 'drop']
-            f = os.path.join(self.out, 'picks.json')
+            f = os.path.join(self.out, 'picks.json'); self.sheet(plays)
             hrstate._write(f, {'finished': hrstate._now(), 'total_s': round(total, 2),
                                'reel': [row(plays[i]) for i in ids if i not in over],
-                               'maybe': [row(plays[i]) for i in ids if i in over] + [row(p) for p in maybe]})
-            return {'file': f, 'reel': len(ids) - len(over), 'maybe': len(maybe) + len(over), 'total': total}
+                               'maybe': [row(plays[i]) for i in ids if i in over] + [row(p) for p in maybe],
+                               'game': [{**row(p), **{k: p[k] for k in ('team', 'number', 'who', 'sure', 'tag')}} for p in sorted(
+                                        plays.values(), key=lambda p: (p['clip'], p['start'])) if p['game'] and p['tag'] != 'wrong']})
+            return {'file': f, 'reel': len(ids) - len(over), 'maybe': len(maybe) + len(over), 'total': total,
+                    'game': sum(p['game'] and p['tag'] != 'wrong' for p in plays.values())}
+
+
+    def sheet(self, plays):
+        """plays.csv: the whole game's plays, for a spreadsheet."""
+        names = {'ours': self.setup.get('team') or 'Our team', 'opponents': 'Opponents'}
+        person = {'player': self.setup.get('title', ''), 'maybe': f"Possibly {self.setup.get('title', '')}"} if self.setup.get('kind') == 'player' else {}
+        with open(os.path.join(self.out, 'plays.csv'), 'w', newline='', encoding='utf-8-sig') as f:
+            w = csv.writer(f); w.writerow(['Clip', 'Start (s)', 'End (s)', 'Play', 'Team', 'Number', 'Player', 'How sure', 'Checked by you', 'Why'])
+            for p in sorted(plays.values(), key=lambda p: (p['clip'], p['start'])):
+                if p['game'] and p['tag'] != 'wrong':
+                    w.writerow([p['clip'], round(p['start'], 1), round(p['end'], 1), p['action'], names.get(p['team'], 'Not clear'), p['number'],
+                                person.get(p['who'], ''), p['sure'], 'yes' if p['tag'] else '', p['evidence']])
 
 
 class Tagging:
@@ -190,7 +231,7 @@ class App:
         os.makedirs(out, exist_ok=True); f = os.path.join(out, 'progress.json')
         if args is not None and os.path.exists(f):
             os.remove(f)                                   # don't show the last run's
-        self.rv = Review(out); self.tagging = Tagging(None if args is None else [self.src, *args], out, self.proxies)
+        self.rv = Review(out, self.setup); self.tagging = Tagging(None if args is None else [self.src, *args], out, self.proxies)
 
     def start(self, d):
         with self.lock:

@@ -29,18 +29,21 @@ API = os.environ.get('GEMINI_API_BASE', 'https://generativelanguage.googleapis.c
 OVERLAP = 5                     # seconds shared by neighbouring chunks, so a play on the cut is seen whole once
 MAX_BYTES = 14_000_000          # base64 adds a third; keeps a request under the 20 MB the video docs advise
 PROXY_FPS = 30                  # smooth enough to judge a play by eye; the model samples --fps of it
-FIELDS = ['clip', 'decision', 'visible', 'involved', 'action', 'start', 'end', 'confidence', 'evidence']
+FIELDS = ['clip', 'decision', 'visible', 'involved', 'action', 'who', 'team', 'number', 'start', 'end', 'confidence', 'sure', 'evidence']
 
 SCHEMA = {'type': 'object', 'required': ['visible', 'moments'], 'properties': {
     'visible': {'type': 'boolean', 'description': 'the described player or team can be seen at any point'},
     'moments': {'type': 'array', 'description': 'the requested plays, in time order; empty if none',
                 'items': {'type': 'object',
-                          'required': ['involved', 'action', 'start', 'end', 'confidence', 'evidence'], 'properties': {
+                          'required': ['involved', 'action', 'team', 'number', 'start', 'end', 'confidence', 'sure', 'evidence'], 'properties': {
         'involved': {'type': 'string', 'enum': ['yes', 'no', 'unsure']},
         'action': {'type': 'string', 'enum': setup.PLAYS},
+        'team': {'type': 'string', 'enum': ['ours', 'opponents', 'unsure'], 'description': 'the side that makes the play'},
+        'number': {'type': 'string', 'description': 'shirt number of whoever makes the play, empty if you cannot read it'},
         'start': {'type': 'number', 'description': 'seconds from the start of this video'},
         'end': {'type': 'number', 'description': 'seconds from the start of this video'},
         'confidence': {'type': 'number', 'description': '0 to 1: that this is the described player or team doing this'},
+        'sure': {'type': 'number', 'description': '0 to 1: that this kind of play really happens, whoever makes it'},
         'evidence': {'type': 'string', 'description': 'what identifies the player or team, and the action, one sentence'}}}}}}
 
 PROMPT = "This is {dur:.1f} seconds of a soccer game. "
@@ -110,9 +113,16 @@ TAGGERS = {'gemini': gemini, 'none': no_model}
 
 
 def decide(visible, m, cutoff, plays):
-    if not visible or m['involved'] == 'no' or m['action'] not in plays:
+    if not visible or m['involved'] == 'no' or m.get('team') == 'opponents' or m['action'] not in plays:
         return 'drop'
     return 'keep' if m['involved'] == 'yes' and m['confidence'] >= cutoff else 'review'
+
+
+def who(visible, m, cutoff):
+    """Is this the described player? player, maybe or other, whatever kind of play it is."""
+    if not visible or m['involved'] == 'no' or m.get('team') == 'opponents':
+        return 'other'
+    return 'player' if m['involved'] == 'yes' and m['confidence'] >= cutoff else 'maybe'
 
 
 def combine(parts, dur, cutoff, plays=setup.PLAYS):
@@ -122,13 +132,13 @@ def combine(parts, dur, cutoff, plays=setup.PLAYS):
         for m in found:
             s = min(max(0.0, float(m['start'])), length); e = min(max(s, float(m['end'])), length)
             m = {**m, 'start': round(t0 + s, 2), 'end': round(min(dur, t0 + e), 2)}
-            m['decision'] = decide(visible, m, cutoff, plays)
+            m['decision'] = decide(visible, m, cutoff, plays); m['who'] = who(visible, m, cutoff)
             twin = next((x for x in moments if min(x['end'], m['end']) - max(x['start'], m['start'])
                          > 0.5 * min(x['end'] - x['start'], m['end'] - m['start'])
                          and x['action'] == m['action']), None)
             if twin is None:
                 moments.append(m)
-            elif m['confidence'] > twin['confidence']:
+            elif (m['confidence'], m.get('sure', 0)) > (twin['confidence'], twin.get('sure', 0)):
                 moments[moments.index(twin)] = m
     moments.sort(key=lambda m: m['start'])
     visible = any(p[2] for p in parts)

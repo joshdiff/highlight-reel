@@ -35,6 +35,11 @@ Measured on Resolve Studio 21.1 (synthetic 4K test pattern vs vcam's ffmpeg rend
 
 Mixed sources: 59.94/29.97 conform cleanly; 24/25 fps clips judder on 29.97, so prefer another angle or accept it and note it in `flags`.
 
+## Goals video of a reviewed game
+Steps 2-5 and 7 also apply to the two files from `goals_timeline.py` (add `--parts` / `--framing` when used). Put no dissolve before a piece whose marker ends in " +": it continues the same goal.
+
+**Leave one wide and one vertical timeline**, named `<title> wide` and `<title> vertical`, and open the project on the wide one. Before the first import, list the timelines that are already there. Note the ID of every one this run creates, including the `_archived` copies the tools make. When both final timelines pass step 7, delete this run's other timelines by ID. Never delete one that was there before, or one the person has opened to work on or changed: list it instead. In a later run, use " v2" and leave the older pair alone.
+
 ## Done when
 For every aspect: all items linked to the original files, no gaps, order teaser → freeze → middle → finale, keyframed framing matching the direct check, a dissolve on every play-to-play cut, length within the target, resolution and fps read back correctly.
 

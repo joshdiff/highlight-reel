@@ -1,11 +1,13 @@
 """Draft Resolve timelines of a reviewed game's approved goals: one vertical (9:16), one wide (16:9).
 
-Usage: python3 goals_timeline.py REVIEW_DIR [--name NAME] [--out DIR] [--parts FILE]
+Usage: python3 goals_timeline.py REVIEW_DIR [--name NAME] [--out DIR] [--parts FILE] [--framing FILE]
   REVIEW_DIR   the reel's folder in $HR_HOME/review/<game>/reels/ (review.py)
 Writes <out>/<name> wide.fcpxml and <name> vertical.fcpxml (default out: REVIEW_DIR/timelines).
 
   --parts      JSON that replaces the ranges of some goals: {"<clip of the goal>": [{"clip": NAME, "start": s, "end": s}, ...]},
                in playing order. For a goal whose assist or celebration was found by hand
+  --framing    JSON that moves the vertical crop: {"<clip>": [{"t": seconds in the clip, "x": 0 to 1}, ...]}, x = the point of
+               the picture's width to centre. Straight moves between points, written as keyframes; other clips stay centred
 
 A goal runs from the assist to the end of the celebration. It can span two clips (review.goal_parts); a "+" follows the
 goal's name on its later parts. What is missing is printed. Each goal is the ORIGINAL file where it is, trimmed in the timeline to the reviewed start and end, so every edge can be
@@ -40,7 +42,7 @@ def pieces(goals, given, clips):
     return out
 
 
-def build(goals, name, asp):
+def build(goals, name, asp, framing=()):
     TW, TH = te.OUT_SIZES[asp]
     res = [f'<format id="tl" frameDuration="1001/30000s" width="{TW}" height="{TH}"/>']
     assets, spine, offset = {}, [], Fraction(0)
@@ -56,6 +58,12 @@ def build(goals, name, asp):
         a = snap(g['start']); dur = te.tl(snap(min(g['end'], float(m['duration']))) - a); at = te.rt(m['start'] + a)
         fill = max(TW / m['width'], TH / m['height']) / min(TW / m['width'], TH / m['height'])      # over "fit"
         keys = [{'t': 0, 'pan': 0, 'tilt': 0, 'zoom': fill}] if fill > 1.001 else []
+        track = sorted(dict(framing).get(g['clip'], []), key=lambda k: k['t'])
+        if track and m['width'] / m['height'] > TW / TH:
+            wide = TH * m['width'] / m['height']; most = (wide - TW) / 2       # picture width when it fills the height
+            track = [{'t': k['t'], 'pan': max(-most, min(most, (0.5 - k['x']) * wide)), 'tilt': 0, 'zoom': fill} for k in track]
+            t0, t1 = float(a), float(a + dur)
+            keys = [te.key_at(track, t0), *(k for k in track if t0 < k['t'] < t1), te.key_at(track, t1)]
         mark = 'Goal' + (f" #{g['number']}" if g.get('number') else '') + (' +' if g['more'] else '')
         spine.append(f'<asset-clip ref="{aid}" name={quoteattr(g["clip"])} offset="{te.rt(offset)}" start="{at}" '
                      f'duration="{te.rt(dur)}" format="{fid}" tcFormat="NDF"><marker start="{at}" duration="1001/30000s" '
@@ -79,13 +87,16 @@ def main(a):
     for g in goals:
         if g['missing'] and g['clip'] not in given:
             print(f"{g['clip']}: no {' or '.join(g['missing'])} seen, check it")
+    framing = json.load(open(opt('--framing'))) if opt('--framing') else {}
+    if set(framing) - {x['clip'] for g in goals for x in (given.get(g['clip']) or g['parts'])}:
+        sys.exit('goals_timeline: --framing names a clip that is not in these goals')
     goals = pieces(goals, given, hrstate._read(os.path.join(a[0], 'tags.json'), {}))
     gone = [g['path'] for g in goals if not os.path.exists(g['path'])]
     if gone:
         sys.exit('goals_timeline: these originals are missing (is the drive connected?):\n  ' + '\n  '.join(gone))
     name = opt('--name') or 'Goals'; out = opt('--out') or os.path.join(a[0], 'timelines'); os.makedirs(out, exist_ok=True)
     for shape, asp in SHAPES.items():
-        xml, total = build(goals, f'{name} {shape}', asp); f = os.path.join(out, f'{name} {shape}.fcpxml')
+        xml, total = build(goals, f'{name} {shape}', asp, framing if shape == 'vertical' else {}); f = os.path.join(out, f'{name} {shape}.fcpxml')
         open(f, 'w', encoding='utf-8').write(xml); print(f'{f}  {asp}, {count} goals in {len(goals)} pieces, {total:.1f} s')
     print(json.dumps([{k: g[k] for k in ('goal', 'clip', 'start', 'end', 'number')} for g in goals], indent=1))
 

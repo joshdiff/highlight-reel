@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Clip review</title>
+<link rel="icon" href="data:,">
+<style>
+:root{color-scheme:dark;--bg:#16181a;--panel:#1e2123;--raise:#282c2f;--line:#363b3f;--ink:#eef0f1;--soft:#a5adb3;
+  --go:#5cc98a;--no:#ef7b6c;--must:#f0c14b;--mark:#7fb4ff}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;height:100vh;display:grid;grid-template:auto minmax(0,1fr) auto/290px minmax(0,1fr) 290px;background:var(--bg);
+  color:var(--ink);font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+button,select{font:inherit;color:inherit;background:var(--raise);border:1px solid var(--line);border-radius:6px;padding:7px 12px;cursor:pointer}
+button:hover:not(:disabled){border-color:var(--soft)}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:2px solid var(--mark);outline-offset:2px}
+kbd{font:12px ui-monospace,Menlo,monospace;color:var(--soft);margin-left:6px}
+h2{font-size:14px;margin:0}
+.soft{color:var(--soft)} .num{font-variant-numeric:tabular-nums}
+header{grid-column:1/-1;display:flex;align-items:center;gap:16px;padding:12px 16px;border-bottom:1px solid var(--line)}
+header h1{font-size:16px;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:30vw}
+#bar{flex:1;height:8px;background:var(--raise);border-radius:4px;overflow:hidden}
+#bar i{display:block;height:100%;width:0;background:var(--mark);transition:width .4s}
+aside{min-height:0;display:flex;flex-direction:column;background:var(--panel)}
+#queue{border-right:1px solid var(--line)} #work{border-left:1px solid var(--line)}
+#tabs{display:grid;grid-template-columns:auto auto;gap:4px;padding:10px}
+#tabs button{padding:6px 8px;white-space:nowrap;text-align:left;background:none;border-color:transparent;color:var(--soft)}
+#tabs button[aria-pressed=true]{background:var(--raise);color:var(--ink);border-color:var(--line)}
+.list{overflow:auto;flex:1;margin:0;padding:0 10px 10px;list-style:none}
+.play{display:block;width:100%;text-align:left;background:none;border-color:transparent;padding:8px 10px;margin-bottom:2px}
+.play[aria-current=true]{background:var(--raise);border-color:var(--mark)}
+.play b,.stage b{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.play span,.stage span{color:var(--soft);font-size:13px}
+.empty{padding:14px 10px;color:var(--soft)}
+main{min-width:0;min-height:0;display:flex;flex-direction:column;padding:14px 18px;gap:12px;overflow:auto}
+#screen{flex:1;min-height:180px;position:relative;background:#000;border-radius:6px;overflow:hidden}
+video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+#blank{position:absolute;inset:0;display:grid;place-content:center;text-align:center;color:var(--soft);padding:24px;background:var(--bg)}
+#about{display:flex;gap:12px;align-items:baseline;flex-wrap:wrap}
+#about p{margin:0;flex:1 1 260px}
+#trim{position:relative;height:34px;margin:0 8px;touch-action:none;cursor:pointer}
+#trim .rail,#trim .sel{position:absolute;top:13px;height:8px;border-radius:4px}
+#trim .rail{left:0;right:0;background:var(--raise)} #trim .sel{background:var(--mark)}
+#trim .h{position:absolute;top:3px;width:12px;height:28px;margin-left:-6px;padding:0;border-radius:4px;background:var(--ink);border:0;cursor:ew-resize}
+#trim .now{position:absolute;top:5px;width:2px;height:24px;background:var(--no);pointer-events:none}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+#approve{background:var(--go);border-color:var(--go);color:#0c2014;font-weight:600}
+#deny{background:var(--no);border-color:var(--no);color:#2b0b06;font-weight:600}
+#approve kbd,#deny kbd{color:inherit}
+.spring{flex:1}
+#work .top{padding:14px;border-bottom:1px solid var(--line)}
+#work dl{display:grid;grid-template-columns:1fr auto;gap:3px 12px;margin:10px 0 0} #work dd{margin:0;text-align:right;white-space:nowrap}
+#work dt{color:var(--soft)}
+#problem{color:var(--no);margin:10px 0 0;overflow-wrap:anywhere}
+.stage{padding:7px 4px;border-bottom:1px solid var(--line)}
+.stage.live span{color:var(--mark)} .stage.failed span{color:var(--no)}
+footer{grid-column:1/-1;border-top:1px solid var(--line);padding:10px 16px 14px;background:var(--panel)}
+#reel{display:flex;gap:6px;overflow-x:auto;margin:10px 0 0;padding:2px 2px 4px;list-style:none;min-height:58px}
+#reel li{flex:none;min-width:104px}
+#reel .chip{width:100%;height:50px;text-align:left;padding:5px 10px;border-left:4px solid var(--go);cursor:grab;white-space:nowrap}
+#reel .must{border-left-color:var(--must)} #reel .over{opacity:.5;border-left-style:dashed}
+#reel .on{border-color:var(--mark)} #reel .chip span{display:block;font-size:13px;color:var(--soft)}
+#reel li.drop{box-shadow:-3px 0 0 var(--mark)}
+#say{position:fixed;left:50%;bottom:128px;transform:translateX(-50%);background:var(--ink);color:#16181a;padding:9px 14px;border-radius:6px;max-width:80vw;overflow-wrap:anywhere}
+#say:empty{display:none}
+@media (max-width:1050px){body{grid-template-columns:240px minmax(0,1fr) 230px}}
+@media (max-width:800px){body{height:auto;display:block}aside .list{max-height:34vh}#screen{min-height:52vw;flex:none}header{flex-wrap:wrap}header h1{max-width:100%}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header><h1 id="title">Clip review</h1><div id="bar" role="progressbar" aria-label="Clips processed" aria-valuemin="0"><i></i></div>
+  <span id="count" class="num"></span><span id="eta" class="soft num"></span></header>
+
+<aside id="queue" aria-label="Plays"><div id="tabs"></div><ul class="list" id="plays"></ul></aside>
+
+<main>
+  <div id="screen"><video id="v" playsinline preload="auto"></video><div id="blank"></div></div>
+  <div id="about"><p><b id="name"></b> <span id="why" class="soft"></span></p>
+    <label class="soft">Play type <select id="action"></select></label></div>
+  <div id="trim"><div class="rail"></div><div class="sel"></div><div class="now"></div>
+    <button class="h" id="ha" role="slider" aria-label="Start of play"></button><button class="h" id="hb" role="slider" aria-label="End of play"></button></div>
+  <div class="row soft"><span id="times" class="num"></span><span>Trimming here is optional. Resolve gets the full clip.</span></div>
+  <div class="row">
+    <button id="approve">Approve<kbd>A</kbd></button><button id="deny">Deny<kbd>D</kbd></button>
+    <button id="must">Must have<kbd>M</kbd></button><button id="notme">Not my player<kbd>N</kbd></button>
+    <span class="spring"></span>
+    <button id="pp">Play<kbd>Space</kbd></button><button id="clear">Undecided</button><button id="undo">Undo<kbd>Z</kbd></button></div>
+</main>
+
+<aside id="work" aria-label="Processing"><div class="top"><h2 id="phase">Starting</h2><dl id="facts" class="num"></dl><p id="problem" hidden></p></div>
+  <ul class="list" id="stages"></ul></aside>
+
+<footer><div class="row"><h2>Reel so far</h2><span id="total" class="num soft"></span><span class="spring"></span>
+  <button id="playreel">Play reel</button><button id="finish">Finish review</button></div>
+  <ol id="reel"></ol></footer>
+<div id="say" role="status"></div>
+
+<script>
+const $ = id => document.getElementById(id), v = $('v');
+const TABS = [['todo', 'To review'], ['kept', 'Approved'], ['skipped', 'Model skipped'], ['denied', 'Denied']];
+const STAGE = {waiting: 'Waiting', shrinking: 'Making the small copy', tagging: 'Looking for the player', done: 'Done', failed: 'Failed'};
+let S = null, plays = {}, tab = 'todo', cur = null, reelAt = -1, drag = null, dragging = null, sayT, seenList = '';
+
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const sec = t => t.toFixed(1) + ' s';
+const mins = s => s < 90 ? Math.max(1, Math.round(s)) + ' s' : Math.round(s / 60) + ' min';
+const cap = s => s[0].toUpperCase() + s.slice(1);
+const inReel = p => p.decision === 'approved' || p.decision === 'must';
+const group = p => inReel(p) ? 'kept' : p.decision ? 'denied' : p.model === 'drop' ? 'skipped' : 'todo';
+const label = p => p.action === 'other' ? 'Play' : cap(p.action);
+const inTab = t => Object.values(plays).filter(p => group(p) === t).sort((a, b) =>
+  (t === 'todo' ? (a.model === 'keep') - (b.model === 'keep') : 0) || a.clip.localeCompare(b.clip, undefined, {numeric: true}) || a.start - b.start);
+
+function say(t, ms = 3500) { $('say').textContent = t; clearTimeout(sayT); sayT = setTimeout(() => $('say').textContent = '', ms); }
+
+async function post(path, body = {}) {
+  try {
+    const r = await fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+    const d = await r.json(); if (!r.ok) throw Error(d.error);
+    await load(); return d;
+  } catch (e) { say('Not saved: ' + e.message, 6000); await load(); }
+}
+
+async function load() {
+  let s;
+  try { s = await (await fetch('/state')).json(); }
+  catch { $('phase').textContent = 'Disconnected'; $('problem').hidden = false; $('problem').textContent = 'The review program has stopped. Your choices are saved. Start it again to go on.'; return; }
+  S = s; plays = Object.fromEntries(s.plays.map(p => [p.id, p]));
+  if (cur && !plays[cur]) cur = null;
+  if (!cur && reelAt < 0) { const first = inTab(tab)[0]; if (first) return pick(first.id, false); }
+  draw();
+}
+
+function draw() {
+  drawWork();
+  const t = $('tabs'); t.replaceChildren(...TABS.map(([k, name]) => { const b = el('button', 'num', `${name} ${inTab(k).length}`);
+    b.setAttribute('aria-pressed', k === tab); b.onclick = () => { tab = k; seenList = ''; draw(); }; return b; }));
+  const list = inTab(tab), sig = JSON.stringify([tab, cur, list.map(p => [p.id, p.action, p.decision, p.start, p.end])]);
+  if (sig !== seenList) {                       // rebuild only on change, so focus and scroll survive the polling
+    seenList = sig; const had = document.activeElement?.closest?.('#plays');
+    $('plays').replaceChildren(...(list.length ? list.map(row) : [el('li', 'empty', emptyText())]));
+    if (had) $('plays').querySelector('[aria-current=true]')?.focus({preventScroll: true});
+    $('plays').querySelector('[aria-current=true]')?.scrollIntoView({block: 'nearest'});
+  }
+  drawPlay(); drawReel();
+}
+
+function emptyText() {
+  if (tab === 'todo') return S.progress.running ? 'Nothing waiting for you. New plays appear here as clips finish.' : 'All caught up. Check "Model skipped" for missed plays, or finish the review.';
+  return {kept: 'Plays you approve appear here and in the reel below.', skipped: 'Clips where the model found nothing appear here.', denied: 'Plays you deny appear here. You can bring them back.'}[tab];
+}
+
+function row(p) {
+  const li = el('li'), b = el('button', 'play'); b.setAttribute('aria-current', p.id === cur);
+  b.append(el('b', '', `${label(p)}, ${sec(p.end - p.start)}`));
+  const hint = p.decision === 'must' ? 'Must have' : p.decision === 'not_player' ? 'Not my player' : p.decision || !p.confidence ? '' :
+    p.model === 'keep' ? `Likely, ${Math.round(p.confidence * 100)}%` : p.model === 'review' ? `Unsure, ${Math.round(p.confidence * 100)}%` : '';
+  b.append(el('span', '', [p.clip, hint].filter(Boolean).join(' · '))); b.onclick = () => pick(p.id); li.append(b); return li;
+}
+
+function drawWork() {
+  const g = S.progress, all = Object.entries(g.clips), n = k => all.filter(([, c]) => c.stage === k).length;
+  const done = n('done'), failed = n('failed'), left = all.length - done - failed;
+  $('title').textContent = S.title; document.title = `${inTab('todo').length} to review · ${S.title}`;
+  $('bar').firstChild.style.width = all.length ? 100 * (done + failed) / all.length + '%' : 0;
+  $('bar').setAttribute('aria-valuemax', all.length); $('bar').setAttribute('aria-valuenow', done + failed);
+  $('count').textContent = all.length ? `${done} of ${all.length} clips ready` : '';
+  const spent = g.now - g.started, fresh = g.fresh - left;
+  $('eta').textContent = g.running && left && fresh >= 3 ? `about ${mins(spent / fresh * left)} left` : '';
+  $('phase').textContent = g.running ? 'Processing' : g.error ? 'Stopped' : left ? 'Not finished' : all.length ? (failed ? `Finished, ${failed} failed` : 'All clips processed') : 'Starting';
+  const facts = [['Small copies in progress', n('shrinking')], ['Being tagged', n('tagging')], ['Waiting', n('waiting')], ['Failed', failed]];
+  if (g.bytes) facts.push([g.tagger === 'none' ? 'Small copies made' : 'Sent for tagging', (g.bytes / 1e6).toFixed(1) + ' MB']);
+  if (g.started) facts.push(['Time spent', mins(spent)]);
+  $('facts').replaceChildren(...facts.flatMap(([a, b]) => [el('dt', '', a), el('dd', '', b)]));
+  $('problem').hidden = !g.error; $('problem').textContent = g.error || '';
+  const rank = {failed: 0, tagging: 1, shrinking: 2, waiting: 3, done: 4};
+  $('stages').replaceChildren(...all.sort(([a, x], [b, y]) => rank[x.stage] - rank[y.stage] || (x.stage === 'done' ? (y.at || 0) - (x.at || 0) : 0) || a.localeCompare(b, undefined, {numeric: true})).map(([name, c]) => {
+    const li = el('li', 'stage' + (c.stage === 'failed' ? ' failed' : ['shrinking', 'tagging'].includes(c.stage) && g.running ? ' live' : ''));
+    const found = Object.values(plays).filter(p => p.clip === name && p.model !== 'drop').length;
+    li.append(el('b', '', name), el('span', '', c.stage === 'failed' ? `Failed: ${c.error}` : c.stage === 'done' && g.tagger !== 'none' ? `Done, ${found || 'no'} play${found === 1 ? '' : 's'} found` : STAGE[c.stage]));
+    return li; }));
+}
+
+const P = () => plays[cur];
+const view = () => drag || P();                 // while a handle is dragged, show the drag, not the saved trim
+function drawPlay() {
+  const p = P(); $('blank').hidden = !!p; $('about').style.visibility = $('trim').style.visibility = $('times').parentElement.style.visibility = p ? '' : 'hidden';
+  for (const id of ['approve', 'deny', 'must', 'notme', 'pp', 'clear']) $(id).disabled = !p;
+  $('undo').disabled = !S.undo;
+  if (!p) { v.removeAttribute('src'); $('blank').textContent = S.progress.running ? 'The first clips appear here as soon as they are ready.' : 'Nothing left to review here.'; return; }
+  $('name').textContent = p.clip; $('why').textContent = p.evidence;
+  if (!$('action').options.length) $('action').append(...S.actions.map(a => new Option(cap(a), a)));
+  if (document.activeElement !== $('action')) $('action').value = p.action;
+  $('clear').disabled = !p.decision; drawTrim();
+}
+function drawTrim() {
+  const p = P(); if (!p) return; const q = view(), x = t => 100 * Math.min(1, Math.max(0, (t - p.proxy.at) / p.proxy.length)) + '%';
+  $('ha').style.left = x(q.start); $('hb').style.left = x(q.end);
+  document.querySelector('.sel').style.cssText = `left:${x(q.start)};right:calc(100% - ${x(q.end)})`;
+  document.querySelector('.now').style.left = x(v.currentTime + p.proxy.at);
+  for (const [h, t] of [['ha', q.start], ['hb', q.end]]) { $(h).setAttribute('aria-valuemin', 0); $(h).setAttribute('aria-valuemax', p.duration); $(h).setAttribute('aria-valuenow', t.toFixed(1)); $(h).setAttribute('aria-valuetext', sec(t)); }
+  $('times').textContent = `${q.start.toFixed(1)} to ${sec(q.end)} (${sec(q.end - q.start)})`;
+}
+
+function show(p, play = true) {
+  const src = '/media/' + p.proxy.file, at = p.start - p.proxy.at;
+  if (v.getAttribute('src') !== src) { v.src = src; v.addEventListener('loadedmetadata', () => v.currentTime = Math.max(0, at), {once: true}); } else v.currentTime = Math.max(0, at);
+  if (play) v.play().catch(() => {});
+}
+function pick(id, play = true) { reelAt = -1; cur = id; tab = group(plays[id]); show(plays[id], play); draw(); }
+
+async function decide(d) {
+  if (!cur) return; const was = cur, from = tab, list = inTab(from), i = list.findIndex(p => p.id === was);
+  const next = list[i + 1] || list[i - 1];
+  if (!await post('/change', {id: was, decision: d}) || cur !== was) return;
+  if (d && next && from !== 'kept') { tab = from; pick(next.id); } else if (d && from === 'todo') { tab = 'todo'; cur = null; v.pause(); draw(); } else { tab = from; draw(); }
+}
+
+function drawReel() {
+  const ids = S.order, over = new Set(S.over), fit = ids.filter(i => !over.has(i)), sum = fit.reduce((a, i) => a + plays[i].end - plays[i].start, 0);
+  $('total').textContent = ids.length ? `${sum.toFixed(0)} of ${S.target} s` + (over.size ? `. ${over.size} play${over.size > 1 ? 's' : ''} over the limit will go to Maybe` : '') + (sum > S.target ? '. Must-haves alone run over' : '') : '';
+  $('playreel').disabled = !fit.length; $('playreel').textContent = reelAt >= 0 ? 'Stop' : 'Play reel'; $('finish').disabled = !ids.length;
+  if (dragging) return;
+  const sig = JSON.stringify([ids.map(i => [i, plays[i].decision, plays[i].start, plays[i].end, plays[i].action]), S.over, cur, reelAt]);
+  if ($('reel').dataset.sig === sig) return; $('reel').dataset.sig = sig;
+  const had = document.activeElement?.dataset?.reel;
+  $('reel').replaceChildren(...(ids.length ? ids.map((id, i) => {
+    const p = plays[id], li = el('li'), b = el('button', 'chip' + (p.decision === 'must' ? ' must' : '') + (over.has(id) ? ' over' : '') + (id === cur ? ' on' : ''));
+    b.dataset.reel = id; b.draggable = true; b.title = `${p.clip}. Drag, or press [ and ], to move`;
+    b.append(`${i + 1}. ${label(p)}`, el('span', 'num', sec(p.end - p.start) + (p.decision === 'must' ? ' · must' : over.has(id) ? ' · over' : '')));
+    b.onclick = () => pick(id); b.ondragstart = e => { dragging = id; e.dataTransfer.setData('text/plain', id); e.dataTransfer.effectAllowed = 'move'; }; b.ondragend = () => { dragging = null; draw(); };
+    li.ondragover = e => { if (dragging) { e.preventDefault(); li.classList.add('drop'); } }; li.ondragleave = () => li.classList.remove('drop');
+    li.ondrop = e => { e.preventDefault(); const from = dragging; dragging = null; li.classList.remove('drop'); if (!from || from === id) return;
+      const o = ids.filter(x => x !== from); o.splice(ids.indexOf(from) < i ? o.indexOf(id) + 1 : o.indexOf(id), 0, from); post('/order', {order: o}); };
+    li.append(b); return li; }) : [el('li', 'empty', 'Approved plays line up here in order. Drag to rearrange.')]));
+  if (had) document.querySelector(`[data-reel="${CSS.escape(had)}"]`)?.focus();
+}
+function move(d) { const o = [...S.order], i = o.indexOf(cur); if (i < 0 || !o[i + d]) return; [o[i], o[i + d]] = [o[i + d], o[i]]; post('/order', {order: o}); }
+
+const reelIds = () => S.order.filter(i => !S.over.includes(i));
+function reelStep(n) { const id = reelIds()[n]; if (!id) { reelAt = -1; v.pause(); return draw(); } reelAt = n; cur = id; tab = 'kept'; show(plays[id]); draw(); }
+
+function frame() {
+  const p = P();
+  if (p && !drag) {
+    const t = v.currentTime + p.proxy.at;
+    if (!v.paused && !v.seeking && (t >= p.end || v.ended)) { if (reelAt >= 0) reelStep(reelAt + 1); else v.currentTime = p.start - p.proxy.at; }
+    else if (v.ended && reelAt >= 0) reelStep(reelAt + 1);
+    drawTrim();
+  }
+  requestAnimationFrame(frame);
+}
+
+const timeAt = e => { const r = $('trim').getBoundingClientRect(), x = P().proxy; return x.at + Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) * x.length; };
+$('trim').onpointerdown = e => { if (!P()) return; const h = e.target.id;
+  if (h !== 'ha' && h !== 'hb') { v.currentTime = timeAt(e) - P().proxy.at; return; }
+  $('trim').setPointerCapture(e.pointerId); v.pause(); drag = {start: P().start, end: P().end, h}; };
+$('trim').onpointermove = e => { if (!drag) return; const t = timeAt(e);
+  if (drag.h === 'ha') drag.start = Math.min(t, drag.end - .3); else drag.end = Math.max(t, drag.start + .3);
+  v.currentTime = (drag.h === 'ha' ? drag.start : drag.end) - P().proxy.at; drawTrim(); };
+$('trim').onpointerup = async () => { if (!drag) return; const {start, end} = drag, p = P(); if (start !== p.start || end !== p.end) await post('/change', {id: cur, start, end}); drag = null; if (P()) show(P()); };
+$('trim').onpointercancel = () => drag = null;
+for (const [h, k] of [['ha', 'start'], ['hb', 'end']]) $(h).onkeydown = e => { const d = {ArrowLeft: -.1, ArrowRight: .1}[e.key]; if (!d) return; e.preventDefault(); e.stopPropagation();
+  const p = P(), t = p[k] + d; if (t < 0 || t > p.duration || (k === 'start' ? p.end - t : t - p.start) < .3) return; p[k] = t; v.currentTime = t - p.proxy.at; post('/change', {id: cur, [k]: t}); };
+
+const toggle = () => { if (!P()) return; v.paused ? v.play().catch(() => {}) : v.pause(); };
+v.onplay = v.onpause = () => $('pp').firstChild.textContent = v.paused ? 'Play' : 'Pause';
+v.onerror = () => { if (v.getAttribute('src')) say('This small copy could not be played', 6000); };
+$('screen').onclick = toggle; $('pp').onclick = toggle;
+$('approve').onclick = () => decide('approved'); $('deny').onclick = () => decide('denied'); $('must').onclick = () => decide('must');
+$('notme').onclick = () => decide('not_player'); $('clear').onclick = () => decide(null); $('undo').onclick = () => post('/undo');
+$('action').onchange = e => { post('/change', {id: cur, action: e.target.value}); e.target.blur(); };
+$('playreel').onclick = () => { if (reelAt >= 0) { reelAt = -1; v.pause(); draw(); } else reelStep(0); };
+$('finish').onclick = async () => { const d = await post('/finish'); if (d) say(`Saved ${d.reel} play${d.reel === 1 ? '' : 's'} for the reel and ${d.maybe} under Maybe, in ${d.file}`, 12000); };
+addEventListener('keydown', e => {
+  if (e.metaKey || e.ctrlKey || e.altKey || e.target.tagName === 'SELECT' || !S) return;
+  if ((e.key === ' ' || e.key === 'Enter') && e.target.tagName === 'BUTTON' && !e.target.closest('#plays, #reel') ) return;
+  const step = d => { const l = inTab(tab), n = l[l.findIndex(p => p.id === cur) + d]; if (n) pick(n.id); };
+  const k = {a: () => decide('approved'), d: () => decide('denied'), m: () => decide('must'), n: () => decide('not_player'), z: () => post('/undo'), ' ': toggle,
+    ArrowDown: () => step(1), ArrowUp: () => step(-1), '[': () => move(-1), ']': () => move(1)}[e.key.length === 1 ? e.key.toLowerCase() : e.key];
+  if (k && !e.repeat) { e.preventDefault(); k(); }
+});
+(async function poll() { if (!drag && !dragging) await load(); setTimeout(poll, 1000); })();
+frame();
+</script>
+</body>
+</html>

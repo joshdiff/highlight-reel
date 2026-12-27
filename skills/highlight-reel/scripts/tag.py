@@ -1,20 +1,23 @@
-"""Tag every clip in a folder with Gemini: is the player in it, are they involved, what happens and when.
+"""Tag every clip in a folder with a video model: is the player in it, are they involved, what happens and when.
 
 The model sees at most a few hundred tokens per frame, so 4K files only make the upload slow. Each clip becomes a
-small proxy (1280 px, 10 fps, H.264, audio kept) that travels inside the request itself: no file upload to
+small proxy (1280 px, at most 30 fps, H.264, audio kept) that travels inside the request itself: no file upload to
 wait for and nothing stored at Google's end to clean up. Files longer than --chunk seconds are cut into
 overlapping chunks, and times are always reported in seconds of the ORIGINAL file.
 
 Usage: python3 tag.py CLIPS_DIR|FILE... --player "TEXT" [--out DIR] [--model gemini-3.8-flash] [--fps 5]
-         [--detail high|low] [--min-confidence 0.7] [--chunk 40] [--jobs 8] [--dry]
+         [--detail high|low] [--min-confidence 0.7] [--chunk 40] [--jobs 8] [--keep DIR] [--tagger gemini|none] [--dry]
   --player   number, kit, position, anything distinctive
   --detail   high = 280 tokens per frame (reads shirt numbers better), low = 70 (about a quarter of the cost)
+  --keep     save the proxies in DIR (review.py plays them); a proxy already there is reused
+  --tagger   none = no model: every clip is listed as "review" for a person to judge. A new model is one more
+             function in TAGGERS
   --dry      make the proxies and report sizes; send nothing
-Needs GEMINI_API_KEY in the environment.
+The gemini tagger needs GEMINI_API_KEY in the environment.
 
 Writes <out>/tags.json and tags.csv (default: next to the clips) after every clip, so a stopped run resumes and
-only failed, new or changed clips are sent again. To force a clip, set its "decision" to keep or drop by hand:
-finished clips aren't touched until the clip, the player text or a setting changes."""
+only failed, new or changed clips are sent again. progress.json beside them says how far the run is. A person's
+choices belong in review.json (review.py), which this script never writes, so tagging again can't undo them."""
 import argparse, base64, csv, hashlib, json, math, os, random, shutil, sys, tempfile, threading, time
 import urllib.error, urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -24,7 +27,7 @@ import cameras, decode, hrstate
 API = os.environ.get('GEMINI_API_BASE', 'https://generativelanguage.googleapis.com/v1beta')
 OVERLAP = 5                     # seconds shared by neighbouring chunks, so a play on the cut is seen whole once
 MAX_BYTES = 14_000_000          # base64 adds a third; keeps a request under the 20 MB the video docs advise
-PROXY_FPS = 10
+PROXY_FPS = 30                  # smooth enough to judge a play by eye; the model samples --fps of it
 FIELDS = ['clip', 'decision', 'visible', 'involved', 'action', 'start', 'end', 'confidence', 'evidence']
 
 SCHEMA = {'type': 'object', 'required': ['visible', 'moments'], 'properties': {
@@ -61,15 +64,19 @@ def encoder():
     return ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '25', '-maxrate', '2.5M', '-bufsize', '5M']
 
 
-def make_proxy(path, t0, dur, out):
+def make_proxy(path, t0, dur, fps, out):
+    rate = f'fps={PROXY_FPS},' if fps > PROXY_FPS + 1 else ''
+    part = out + '.part'
     decode.run(['-ss', f'{t0:.3f}', '-t', f'{dur:.3f}', '-i', path, '-map', '0:v:0', '-map', '0:a:0?',
-                '-vf', f"fps={PROXY_FPS}:start_time=0,scale='if(gte(iw,ih),1280,-2)':'if(gte(iw,ih),-2,1280)',format=yuv420p",
-                *encoder(), '-g', str(PROXY_FPS), '-c:a', 'aac', '-ac', '1', '-b:a', '48k', '-movflags', '+faststart', out])
-    if os.path.getsize(out) > MAX_BYTES:
-        raise RuntimeError(f'proxy is {os.path.getsize(out) / 1e6:.0f} MB, too big for one request: use a smaller --chunk')
+                '-vf', f"{rate}scale='if(gte(iw,ih),1280,-2)':'if(gte(iw,ih),-2,1280)',format=yuv420p",
+                *encoder(), '-g', '15', '-c:a', 'aac', '-ac', '1', '-b:a', '48k', '-movflags', '+faststart', '-f', 'mp4', part])
+    os.replace(part, out)
 
 
-def ask(proxy, dur, o):
+def gemini(proxy, dur, o):
+    """→ (visible, moments, tokens). Every tagger has this signature; moments follow SCHEMA."""
+    if os.path.getsize(proxy) > MAX_BYTES:
+        raise RuntimeError(f'proxy is {os.path.getsize(proxy) / 1e6:.0f} MB, too big for one request: use a smaller --chunk')
     body = {'contents': [{'parts': [
                 {'inlineData': {'mimeType': 'video/mp4', 'data': base64.b64encode(open(proxy, 'rb').read()).decode()},
                  'videoMetadata': {'fps': o.fps}},
@@ -96,7 +103,14 @@ def ask(proxy, dur, o):
     if not text:
         raise RuntimeError(f'Gemini gave no answer: {json.dumps(d)[:300]}')
     a = json.loads(text)
-    return bool(a['visible']), a['moments'], d.get('usageMetadata') or {}
+    return bool(a['visible']), a['moments'], (d.get('usageMetadata') or {}).get('totalTokenCount', 0)
+
+
+def no_model(proxy, dur, o):
+    return True, [{'involved': 'unsure', 'action': 'other', 'start': 0, 'end': dur, 'confidence': 0, 'evidence': ''}], 0
+
+
+TAGGERS = {'gemini': gemini, 'none': no_model}
 
 
 def decide(visible, m, cutoff):
@@ -108,7 +122,7 @@ def decide(visible, m, cutoff):
 def combine(parts, dur, cutoff):
     """One record per file from its chunks' answers. A play seen by two chunks is kept once (surer answer)."""
     moments = []
-    for t0, length, visible, found in parts:
+    for t0, length, visible, found, _ in parts:
         for m in found:
             s = min(max(0.0, float(m['start'])), length); e = min(max(s, float(m['end'])), length)
             m = {**m, 'start': round(t0 + s, 2), 'end': round(min(dur, t0 + e), 2)}
@@ -147,12 +161,13 @@ def main():
     p.add_argument('--detail', choices=['high', 'low'], default='high')
     p.add_argument('--min-confidence', type=float, default=0.7)
     p.add_argument('--chunk', type=float, default=40); p.add_argument('--jobs', type=int, default=8)
+    p.add_argument('--keep'); p.add_argument('--tagger', choices=list(TAGGERS), default='gemini')
     p.add_argument('--dry', action='store_true')
     o = p.parse_args(); o.key = os.environ.get('GEMINI_API_KEY', '')
-    if not o.dry and not (o.key and o.player):
+    if o.tagger == 'gemini' and not o.dry and not (o.key and o.player):
         sys.exit('tag: set GEMINI_API_KEY and give --player "number, kit, position…" (or use --dry)')
-    if o.chunk <= OVERLAP or not 0 < o.fps <= PROXY_FPS:
-        sys.exit(f'tag: --chunk must be over {OVERLAP} s and --fps between 0 and {PROXY_FPS}')
+    if o.chunk <= OVERLAP or not 0 < o.fps <= 24:
+        sys.exit(f'tag: --chunk must be over {OVERLAP} s and --fps between 0 and 24')
     files = cameras.files_in(o.src)
     if not files:
         sys.exit('tag: no video files there')
@@ -161,40 +176,61 @@ def main():
         sys.exit('tag: two clips share a name; tag their folders separately')
     out = o.out or os.path.dirname(os.path.abspath(files[0])); os.makedirs(out, exist_ok=True)
     tags = hrstate._read(os.path.join(out, 'tags.json'), {})
-    setting = hashlib.sha1(json.dumps([o.player, o.model, o.fps, o.detail, o.min_confidence, o.chunk]).encode()).hexdigest()[:12]
+    setting = hashlib.sha1(json.dumps([o.tagger, o.player, o.model, o.fps, o.detail, o.min_confidence, o.chunk]).encode()).hexdigest()[:12]
 
     def stamp(f):
         s = os.stat(f); return [s.st_size, int(s.st_mtime), setting]
     todo = [f for f in files if o.dry or tags.get(os.path.basename(f), {}).get('stamp') != stamp(f)]
     tmp = tempfile.mkdtemp(prefix='hrtag_'); gate = threading.Semaphore(3)      # 3 encodes at once, many requests
-    sent = {'bytes': 0, 'tokens': 0, 'proxy_s': 0.0}; lock = threading.Lock(); t_start = time.time()
+    sent = {'bytes': 0, 'tokens': 0}; lock = threading.Lock(); t_start = time.time()
+
+    stages = {os.path.basename(f): {'stage': 'waiting' if f in todo else 'done'} for f in files}
+
+    def progress(f=None, running=True, **kw):
+        """progress.json: every clip's stage (waiting, shrinking, tagging, done, failed) and the totals so far."""
+        if o.dry:
+            return
+        with lock:
+            if f:
+                stages[os.path.basename(f)].update(kw, at=round(time.time(), 1))
+            hrstate._write(os.path.join(out, 'progress.json'), {
+                'running': running, 'tagger': o.tagger, 'model': o.model if o.tagger == 'gemini' else None,
+                'started': round(t_start, 1), 'now': round(time.time(), 1), 'fresh': len(todo), 'clips': stages,
+                'bytes': sent['bytes'], 'tokens': sent['tokens']})
 
     def chunk(f, i, t0, length):
-        proxy = os.path.join(tmp, f'{os.path.basename(f)}.{i}.mp4')
+        s = os.stat(f); key = hashlib.sha1(f'{os.path.abspath(f)} {s.st_size} {s.st_mtime_ns} {t0} {length}'.encode()).hexdigest()[:10]
+        proxy = os.path.join(o.keep or tmp, f'{hrstate.slug(os.path.splitext(os.path.basename(f))[0])}-{key}.mp4')
         try:
-            with gate:
-                t = time.time(); make_proxy(f, t0, length, proxy); t = time.time() - t
+            if not os.path.exists(proxy):
+                with gate:
+                    progress(f, stage='shrinking')
+                    make_proxy(f, t0, length, sigs[f]['fps'] or 0, proxy)
             with lock:
-                sent['bytes'] += os.path.getsize(proxy); sent['proxy_s'] += t
+                sent['bytes'] += os.path.getsize(proxy)
             if o.dry:
-                return t0, length, False, []
-            visible, moments, usage = ask(proxy, length, o)
+                return t0, length, False, [], None
+            progress(f, stage='tagging')
+            visible, moments, tokens = TAGGERS[o.tagger](proxy, length, o)
             with lock:
-                sent['tokens'] += usage.get('totalTokenCount', 0)
-            return t0, length, visible, moments
+                sent['tokens'] += tokens
+            return t0, length, visible, moments, os.path.basename(proxy)
         finally:
-            if os.path.exists(proxy):
+            if not o.keep and os.path.exists(proxy):
                 os.remove(proxy)
 
-    failed = []
+    if o.keep:
+        os.makedirs(o.keep, exist_ok=True)
+    failed = []; progress()
     try:
         with ThreadPoolExecutor(8) as ex:
-            durs = dict(zip(todo, ex.map(lambda f: cameras.signature(f)['duration'], todo)))
+            sigs = dict(zip(todo, ex.map(cameras.signature, todo)))
+        durs = {f: s['duration'] for f, s in sigs.items()}
         with ThreadPoolExecutor(max(1, o.jobs)) as ex:
             jobs, parts = {}, {f: [] for f in todo}
             for f in todo:
                 if not durs[f]:
-                    failed.append((f, 'not a readable video')); continue
+                    failed.append((f, 'not a readable video')); progress(f, stage='failed', error='Not a readable video'); continue
                 for i, (t0, length) in enumerate(spans(durs[f], o.chunk)):
                     jobs[ex.submit(chunk, f, i, t0, length)] = f
             left = {f: sum(1 for x in jobs.values() if x == f) for f in todo}; bad = set()
@@ -204,14 +240,18 @@ def main():
                     parts[f].append(j.result())
                 except Exception as e:
                     if f not in bad:
-                        bad.add(f); failed.append((f, str(e)))
+                        bad.add(f); failed.append((f, str(e))); progress(f, stage='failed', error=str(e)[:300])
                 if left[f] or f in bad or o.dry:
                     continue
-                tags[name] = {**combine(sorted(parts[f], key=lambda x: x[0]), durs[f], o.min_confidence),
+                ordered = sorted(parts[f], key=lambda x: x[0])
+                tags[name] = {**combine(ordered, durs[f], o.min_confidence), 'path': os.path.abspath(f),
                               'duration': round(durs[f], 3), 'stamp': stamp(f)}
-                save(out, tags); print(f"  {name}: {tags[name]['decision']} {tags[name]['action'] or ''}", flush=True)
+                if o.keep:
+                    tags[name]['proxies'] = [{'file': p[4], 'at': p[0], 'length': round(p[1], 3)} for p in ordered]
+                save(out, tags); progress(f, stage='done')
+                print(f"  {name}: {tags[name]['decision']} {tags[name]['action'] or ''}", flush=True)
     finally:
-        shutil.rmtree(tmp, ignore_errors=True)
+        shutil.rmtree(tmp, ignore_errors=True); progress(running=False)
     size = sum(os.path.getsize(f) for f in todo)
     print(f"{len(todo)} clips ({len(files) - len(todo)} already tagged): {size / 1e6:.0f} MB of footage → "
           f"{sent['bytes'] / 1e6:.1f} MB {'to send' if o.dry else 'sent'}, {time.time() - t_start:.0f} s"

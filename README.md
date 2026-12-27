@@ -38,12 +38,17 @@ Player profiles get smarter with every game: reference photos, which identifying
 | `/hr-select`, `/hr-direct`, `/hr-finish`, `/hr-export` | Deliverable stages (ffmpeg path) |
 | `/hr-project`, `/hr-assemble`, `/hr-grade`, `/hr-title` | Deliverable stages (Resolve path) |
 
-## Tagging clips with a video model (experimental)
-`skills/highlight-reel/scripts/tag.py` sends a small copy of each clip to Gemini and writes `tags.json` / `tags.csv` (who, what, start, end, keep / review / drop). It cuts long files into overlapping pieces, runs clips in parallel and resumes where it stopped.
+## Live clip review (experimental)
+A page that opens in your browser and shows every clip's progress while a folder is processed. Approve or deny each play as soon as it is ready, watch the reel build up along the bottom, and finish with an ordered list of picks.
 ```
-GEMINI_API_KEY=… python3 tag.py CLIPS_DIR --player "#7, light blue, long dark hair"     # --dry: sizes only, sends nothing
+cd skills/highlight-reel/scripts
+python3 review.py CLIPS_DIR --tagger none                                              # no model: judge every clip yourself
+GEMINI_API_KEY=… python3 review.py CLIPS_DIR --player "#7, light blue, long dark hair"  # Gemini finds the plays first
 ```
-It is not wired into `/highlight-reel` yet, and has only been tested against a stand-in server. It sends the small copies, with sound, to Google.
+- The page is served from your computer only and plays small copies kept in `~/.hr_work/review/`, so it works with the footage drive unplugged once they are made (`--no-tag` reopens a review). Delete a folder there when you're done with it.
+- Choices are saved on every click and survive tagging again.
+- "Finish review" writes `picks.json`: the full original clips with suggested trims, in order. The Resolve step doesn't read it yet.
+- With Gemini, the small copies are sent to Google with their sound. `tag.py` is the tagging step on its own; another model is one more function in its `TAGGERS`. It has only been tested against a stand-in server.
 
 ## Player profiles that learn
 Each processed game adds to a player's profile:

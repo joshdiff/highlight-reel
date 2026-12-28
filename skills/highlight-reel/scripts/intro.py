@@ -2,8 +2,10 @@
 
     python3 intro.py --ours fc-stars --theirs fsa-fc --play Goals --date 2026-12-12 --out <folder>
     python3 intro.py ... --play Goal --name "Full Name" --number 22      # long names shrink to fit one line
+    python3 intro.py ... --photo <cutout.png>      # the player beside the title
 
-A logo is a file, or the name of a folder in <work>/library/logos holding logo.svg or logo.png. Logos stay on this
+A photo is a PNG of the player from about the hips up with the background already cut out, at least 1250 pixels tall.
+A logo is a file, or the name of a folder in <work>/library/logos holding logo.svg or logo.png. Logos and photos stay on this
 computer, never in the repo. Each shape gets a picture (.png) and a clip (.mov, ProRes 4444) that holds the card and
 then fades to clear, so it can sit on the track above the first shot and dissolve into it."""
 import argparse, base64, datetime, json, mimetypes, os, shutil, subprocess, sys, tempfile
@@ -65,7 +67,7 @@ def draw(browser, card, size, out):
         # The window is taller than the card because some versions count their own toolbar in its height.
         subprocess.run([browser, '--headless', '--disable-gpu', '--hide-scrollbars', '--force-device-scale-factor=1',
                         *(['--no-sandbox'] if sys.platform == 'linux' and os.geteuid() == 0 else []),
-                        f'--user-data-dir={tmp}/profile', f'--window-size={w},{h + 200}', '--virtual-time-budget=5000',
+                        f'--user-data-dir={tmp}/profile', f'--window-size={w},{h + 200}', '--virtual-time-budget=20000',
                         f'--screenshot={shot}', 'file://' + src], check=True, timeout=90,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         ffmpeg('-i', shot, '-vf', f'crop={w}:{h}:0:0', '-frames:v', '1', out)
@@ -85,14 +87,17 @@ def main():
     a.add_argument('--play', required=True, help='the big word: Goal, Goals, Assist, Save')
     a.add_argument('--name', default=''); a.add_argument('--number', default='')
     a.add_argument('--date', required=True, help='YYYY-MM-DD')
+    a.add_argument('--photo', default='')
     a.add_argument('--out', required=True); a.add_argument('--fps', default='30000/1001')
     a.add_argument('--hold', type=float, default=2.0); a.add_argument('--fade', type=float, default=0.4)
     a = a.parse_args()
     day = datetime.date.fromisoformat(a.date)
     card = {'play': a.play, 'name': a.name, 'number': a.number.lstrip('#'), 'date': f'{day:%B} {day.day}, {day.year}',
             'ours': data_url(find_logo(a.ours)), 'theirs': data_url(find_logo(a.theirs))}
+    if a.photo:
+        card['photo'] = data_url(a.photo)
     browser = find_browser(); os.makedirs(a.out, exist_ok=True)
-    name = 'intro-' + (hrstate.slug(f'{a.name} {a.play}') or 'card')
+    name = 'intro-' + (hrstate.slug(f'{a.name} {a.play}' + (' photo' if a.photo else '')) or 'card')
     for shape, size in SHAPES.items():
         base = os.path.join(a.out, f'{name}-{shape}')
         draw(browser, {**card, 'tall': shape == 'vertical'}, size, base + '.png')

@@ -24,18 +24,39 @@ svg{position:absolute;inset:0;width:100%;height:100%;opacity:.13;fill:none;strok
 .play:first-child{font-size:250px;margin-top:0}
 .tall .play{font-size:250px;margin-top:44px}
 .tall .play:first-child{font-size:270px;margin-top:20px}
+/* with the player's photo: words on the left, or in vertical below them */
+.photo .glow{position:absolute;inset:0;background:radial-gradient(ellipse 620px 640px at 1450px 480px,#4d9bf0,#4d9bf000)}
+.photo #photo{position:absolute;top:107px;left:1466px;height:1243px;transform:translateX(-50%);filter:drop-shadow(0 0 2px #cfe6ff) drop-shadow(0 0 34px #7fbcff88)}
+.photo svg path,.photo svg circle{display:none}
+.photo:not(.tall) .logos{left:110px;right:auto;width:940px;top:120px;height:300px;gap:70px}
+.photo:not(.tall) .logos canvas{width:290px;height:300px}
+.photo:not(.tall) .vs{font-size:90px}
+.photo:not(.tall) .words{left:110px;right:auto;width:940px;top:485px}
+.photo.tall .glow{background:radial-gradient(ellipse 620px 620px at 540px 760px,#4d9bf0,#4d9bf000)}
+.photo.tall #photo{top:342px;left:502px}
+.photo.tall .shade{position:absolute;left:0;right:0;bottom:0;height:940px;background:linear-gradient(#00306a00,#00306ae0 22%,#002855 60%)}
+.photo.tall .logos{top:235px;height:270px;gap:350px}
+.photo.tall .logos canvas{width:250px;height:270px}
+.photo.tall .vs{display:none}
+.photo.tall .words{top:1075px}
+.photo.tall .play{font-size:220px;margin-top:24px}
+.photo.tall .date{margin-top:24px}
 </style>
 <body>
 <svg class="w" viewBox="0 0 1920 1080"><path d="M960 60V152"/><circle cx="960" cy="302" r="150"/><rect x="60" y="60" width="1800" height="960"/></svg>
 <svg class="v" viewBox="0 0 1080 1920"><circle cx="540" cy="680" r="88"/><rect x="60" y="-20" width="960" height="1960"/></svg>
+<div class="glow"></div><canvas id="photo" hidden></canvas><div class="shade"></div>
 <div class="logos"><canvas id="ours"></canvas><div class="vs">vs</div><canvas id="theirs"></canvas></div>
 <div class="words" id="words"></div>
 <script>
 const card = __CARD__;
 document.body.classList.toggle('tall', card.tall);
+document.body.classList.toggle('photo', !!card.photo);
+document.getElementById('photo').hidden = !card.photo;
 
-// Logo files often have empty margins, or a haze of nearly clear pixels that the glow would turn into a pale box.
-async function logo(id, src) {
+// Cuts off empty margins, and the haze of nearly clear pixels some logo files have (the glow would make it a pale box).
+// A photo's margins must go too: its place on the card is measured from the top of the head.
+async function trimmed(id, src) {
   const img = new Image(); img.src = src; await img.decode();
   const k = src.startsWith('data:image/svg') ? 1000 / img.naturalHeight : 1;
   const w = Math.round(img.naturalWidth * k), h = Math.round(img.naturalHeight * k);
@@ -43,7 +64,7 @@ async function logo(id, src) {
   const g = c.getContext('2d'); g.drawImage(img, 0, 0, w, h);
   const d = g.getImageData(0, 0, w, h); let x0 = w, y0 = h, x1 = 0, y1 = 0;
   for (let i = 3, p = 0; i < d.data.length; i += 4, p++) {
-    if (d.data[i] < 40) { d.data[i] = 0; continue; }
+    if (d.data[i] < 40) { if (id !== 'photo') d.data[i] = 0; continue; }   // soft hair edges stay
     const x = p % w, y = (p - x) / w;
     x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
   }
@@ -53,7 +74,7 @@ async function logo(id, src) {
 
 async function draw() {
   await Promise.all(['800 50px Card', '500 50px Card', '50px Play'].map(f => document.fonts.load(f)));
-  const words = document.getElementById('words'), room = card.tall ? 860 : 1560;
+  const words = document.getElementById('words'), room = card.tall ? 860 : card.photo ? 940 : 1560;
   const add = (cls, ...parts) => {                          // one line, made smaller if it is too long
     const e = document.createElement('div'); e.className = cls; e.append(...parts); words.append(e);
     const size = parseFloat(getComputedStyle(e).fontSize);
@@ -65,7 +86,7 @@ async function draw() {
   }
   add('play', card.play);
   const date = document.createElement('div'); date.className = 'date'; date.textContent = card.date; words.append(date);
-  await Promise.all([logo('ours', card.ours), logo('theirs', card.theirs)]);
+  await Promise.all(['ours', 'theirs', 'photo'].filter(k => card[k]).map(k => trimmed(k, card[k])));
 }
 draw();
 </script>

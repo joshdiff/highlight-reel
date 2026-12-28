@@ -121,6 +121,15 @@ def subclip(storage, path, x, have):
     return [] if all(done) else ['details of subclip ' + x['name']]
 
 
+def colours(p, t):
+    """A timeline with a size of its own keeps its own colour settings too, and a grade made under the project's then looks dull: copy them."""
+    for k in ('colorScienceMode', 'rcmPresetMode', 'colorSpaceTimeline', 'colorSpaceOutput'):      # in this order: the first decides which others exist
+        v = p.GetSetting(k)
+        if v and t.GetSetting(k) != v:
+            t.SetSetting(k, v)
+    k = 'colorScienceMode'; return [f'{t.GetName()}: colour settings differ from the project'] if p.GetSetting(k) and t.GetSetting(k) != p.GetSetting(k) else []
+
+
 def group(p, t, rows, game):
     """Put the timeline's clips in the colour group of the game they are from → what Resolve refused. Group grades are left as they are."""
     have = {g.GetName(): g for g in p.GetColorGroupsList() or []}; bad = []; got = t.GetItemListInTrack('video', 1) or []
@@ -246,7 +255,7 @@ def put(resolve, d, project):
         if not t:
             t, refused = timeline(p, pool, free, rows, known, asp); bad += refused
         if t:
-            made.append(free); taken.add(free); bad += group(p, t, rows, {x['path']: m['game'] for m in d['moments'] for x in m['parts']})
+            made.append(free); taken.add(free); bad += colours(p, t) + group(p, t, rows, {x['path']: m['game'] for m in d['moments'] for x in m['parts']})
     pool.SetCurrentFolder(was)
     if before:
         p.SetCurrentTimeline(before)

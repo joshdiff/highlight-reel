@@ -24,6 +24,8 @@ $ARGUMENTS
 
 Never change, move, rename or copy the original clips. Never print the Gemini key.
 
+**Gemini costs money.** Say about how much before anything is sent, with the price looked up that day. Do it in step 1 for the scan and the second look together, so that pressing Start is the yes for both, and in step 6 for the vertical framing. A second of video is about 1,450 tokens in the scan and 3,400 in the second look, which only covers goals, shots and unsure plays.
+
 ## The steps
 
 **1. Open the review page** (Claude). The folder should be called `YYYY-MM-DD vs Opponent`; the date and the name are used from here on. If it isn't, ask before anything is scanned, and don't rename it yourself.
@@ -33,7 +35,7 @@ python3 $S/review.py "<folder>" --port 8765        # in the background; another 
 It needs `GEMINI_API_KEY` in its environment. If only their login shell has it, start it through that shell. Give them the address it prints and leave it running. It makes small copies while they fill in the page.
 
 **2. Fill in the game and press Start** (the person). Tell them:
-- which team or player, what both teams wear, and **what their goalkeeper wears in this game** (it changes from game to game, and a wrong color counts the other keeper's saves);
+- which team or player, what both teams wear, and **what each goalkeeper wears in this game** (it changes from game to game, and without the right color the other keeper's saves count as theirs);
 - Start sends small copies of every clip, with sound, to Gemini. The second look and the vertical framing later send parts of the same game again.
 
 **3. Second look** (Claude), when the scan is finished. Clips that failed are listed by `game.py`; tell the person and let them press Start again for those.
@@ -42,7 +44,7 @@ python3 $S/closer.py "<reel folder>" --dry         # how much it will send
 python3 $S/closer.py "<reel folder>"
 ```
 
-**4. Review** (the person). Ask them to answer every goal first: a goal only gets into a video after their yes. Then fix shirt numbers and who made the last pass, and press Finish review. If you know something the page doesn't, such as a goal they mentioned that isn't listed, say so; don't enter it for them. Compare the number of goals with the score if they gave one.
+**4. Review** (the person). Ask them to answer every goal first: a goal only gets into a video after their yes. Then their keeper's saves, shirt numbers and who made the last pass, and press Finish review. If you know something the page doesn't, such as a goal they mentioned that isn't listed, say so; don't enter it for them. Compare the number of goals with the score if they gave one.
 
 **5. Save to the library** (Claude). Again after every change on the page.
 ```
@@ -75,9 +77,10 @@ Then put them back on the page and timeline they had open, and tell them they ca
 **10. Grade and finish** (the person). One grade per game, in the color group named after the game (Color page, Group Post-Clip); every timeline with clips of that game follows. Trims, speed changes and music are theirs too.
 
 **11. Extras, only what they ask for** (Claude), for the video they are about to export:
-- **Stills:** take the clips from the timeline that is being exported, not from the whole package. Look at every picture, say which are best and which don't work, and let them pick. Then crop those.
+- **Stills:** only from the plays in the timeline that is being exported; `--sequence` reads them from it as it is cut now. Look at the list from `--dry` first: it also names clips in the timeline that have no play in this package (give another package for those). Resolve can't be used while the pictures are made. Look at every picture, say which are best and which don't work, and let them pick. Then crop those.
   ```
-  python3 $S/stills.py "<package>.json" --project "<name>" --out "<folder>" --clip 0123,0145
+  python3 $S/stills.py "<package>.json" --project "<name>" --out "<folder>" --sequence "<timeline>" --dry
+  python3 $S/stills.py "<package>.json" --project "<name>" --out "<folder>" --sequence "<timeline>"
   python3 $S/stills.py crop "<folder>" 01=3 02=1
   ```
 - **Cover, opening card, softer screams:** as written in hr-assemble's SKILL.md under "Goals video of a reviewed game". Covers need their yes. A score goes on only if they gave it and want it there.
@@ -90,4 +93,4 @@ The person has exported. Then stop the review page you started (by its process, 
 ## Known gaps
 - `game.py` can't see into Resolve, so whether a package is in the project, graded or exported has to come from the person.
 - The review page doesn't run the second look by itself.
-- `stills.py` takes clips, not a timeline: read the clip names from the timeline first.
+- `stills.py --sequence` doesn't look inside compound or nested clips: name those plays with `--clip`.

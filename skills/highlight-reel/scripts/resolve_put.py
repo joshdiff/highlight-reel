@@ -12,6 +12,8 @@ The source clips get duration markers over the same moments, and a red one on th
 Flags are left to the person. Timelines are cut from the full originals, not from the subclips, so every edge can be pulled out.
 Bins: 01 GAMES has one per game, with FOOTAGE, MOMENTS and _SEQUENCES in it, so one project can hold a season. Packages over several games
 and recruiting tapes go in 02 PACKAGES. Smart Bins only search the open project, so a player's season needs its games in one project.
+Every clip in a new timeline goes into its game's colour group, named like the game's bin, so one grade covers all of that game's sequences, also in
+packages that mix games. The group starts empty; the person grades it on the Color page (Group Pre-Clip or Group Post-Clip).
 Safe to repeat, and to add a game to a project that has others: a clip already in the project is used where it is, only what was made here is
 updated, a person's markers, keywords, colours and timelines are left alone, and a timeline name already taken gets " v2".
 Needs Resolve Studio with Preferences > System > General > External scripting set to Local."""
@@ -117,6 +119,20 @@ def subclip(storage, path, x, have):
     done = [item.SetName(x['name']), item.SetMetadata('Keywords', ', '.join(dict.fromkeys(old + x['keywords']))), item.SetMetadata('Description', x['note']),
             item.SetThirdPartyMetadata(NOTED, ', '.join(k for k in x['keywords'] if k not in old))]
     return [] if all(done) else ['details of subclip ' + x['name']]
+
+
+def group(p, t, rows, game):
+    """Put the timeline's clips in the colour group of the game they are from → what Resolve refused. Group grades are left as they are."""
+    have = {g.GetName(): g for g in p.GetColorGroupsList() or []}; bad = []; got = t.GetItemListInTrack('video', 1) or []
+    if len(got) != len(rows):
+        return [f'{t.GetName()}: colour groups not set, {len(got)} of {len(rows)} pieces are there']
+    for i, r in zip(got, rows):
+        name = game[r['path']]
+        if name not in have:
+            have[name] = p.AddColorGroup(name)
+        if not have[name] or not i.AssignToColorGroup(have[name]):
+            bad.append(f"{t.GetName()}: {r['mark']} not in the colour group {name}")
+    return bad
 
 
 def timeline(p, pool, name, rows, items, asp):
@@ -230,7 +246,7 @@ def put(resolve, d, project):
         if not t:
             t, refused = timeline(p, pool, free, rows, known, asp); bad += refused
         if t:
-            made.append(free); taken.add(free)
+            made.append(free); taken.add(free); bad += group(p, t, rows, {x['path']: m['game'] for m in d['moments'] for x in m['parts']})
     pool.SetCurrentFolder(was)
     if before:
         p.SetCurrentTimeline(before)

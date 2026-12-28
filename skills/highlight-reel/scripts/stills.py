@@ -1,10 +1,13 @@
 """Photos from a package, once the game is graded: a few frames around every key instant (the shot, the save) to pick from, then crops.
 
-Usage: python3 stills.py PACKAGE.json --out DIR --project NAME [--type goal,save] [--clip 0123] [--count 5] [--around 0.5] [--at CLIP=X,Y]
+Usage: python3 stills.py PACKAGE.json --out DIR --project NAME [--type goal,save] [--sequence NAME] [--clip 0123,0145] [--count 5] [--around 0.5] [--at CLIP=X,Y] [--dry]
        python3 stills.py PACKAGE.json --out DIR --as-shot [...]          without Resolve and without a grade
        python3 stills.py crop DIR 01=2,4 [03=1] [--at 01=X,Y]            16x9, 4x5 and 9x16 of the ones you picked
   PACKAGE.json  from moments.py
   --project     the name of the project that is open in Resolve, with the game in it (resolve_put.py) and its colour group graded
+  --sequence    only the plays that are in this timeline of the open project, as it is cut now: the one that is about to be exported
+  --clip        only these clips
+  --dry         only list the plays it would take
   --around      how far from the key instant to look, in seconds each way
   --at          where the player is, 0 to 1 from the left and from the top. Else the framing follow.py put in the package is used
 
@@ -73,9 +76,7 @@ def as_shot(jobs):
 def graded(jobs, project):
     """Export every frame from Resolve in its game's colour group → what went wrong. Everything is put back as it was."""
     import cv2, resolve_put as rp
-    resolve = rp.connect(); p = resolve.GetProjectManager().GetCurrentProject(); bad = []
-    if not p or p.GetName() != project:
-        sys.exit(f"stills: the open project is \"{p.GetName() if p else 'none'}\", not \"{project}\". Open the right one first")
+    resolve, p = opened(project); bad = []
     if p.IsRenderingInProgress():
         sys.exit('stills: Resolve is rendering. Try again when it is done')
     pool = p.GetMediaPool(); groups = {g.GetName(): g for g in p.GetColorGroupsList() or []}; items = {}
@@ -128,6 +129,36 @@ def graded(jobs, project):
     if was:
         was.SetCurrentTimecode(at)
     return bad
+
+
+def in_sequence(p, name, moments_):
+    """The moments whose key instant is in that timeline as it is cut now, and the names of its clips that hold none of them.
+    Clips and tracks that are switched off don't count. A compound clip can't be looked into, so it is named too."""
+    t = next((t for t in (p.GetTimelineByIndex(i + 1) for i in range(p.GetTimelineCount())) if t and t.GetName() == name), None)
+    if not t:
+        sys.exit(f'stills: there is no timeline "{name}" in "{p.GetName()}". It has: ' + ', '.join(sorted(p.GetTimelineByIndex(i + 1).GetName() for i in range(p.GetTimelineCount()))))
+    used, closed = [], set()
+    for track in range(1, t.GetTrackCount('video') + 1):
+        if not t.GetIsTrackEnabled('video', track):
+            continue
+        for i in t.GetItemListInTrack('video', track) or []:
+            m = i.GetMediaPoolItem(); f = m and m.GetClipProperty('File Path')
+            if m and not f and i.GetClipEnabled():
+                closed.add(i.GetName())
+            if f and i.GetClipEnabled():
+                fps = float(te.media_info(f)['fps']); used.append((f, i.GetSourceStartFrame() / fps, (i.GetSourceEndFrame() + 1) / fps))
+    path = lambda m: next(x['path'] for x in m['parts'] if x['clip'] == m['clip']); inside = lambda m, u: path(m) == u[0] and u[1] - 0.05 <= m['key'] <= u[2] + 0.05
+    keep = [m for m in moments_ if m['key'] is not None and any(inside(m, u) for u in used)]
+    shown = lambda u: any(inside(m, u) or any(x['path'] == u[0] and x['start'] < u[2] and x['end'] > u[1] for x in m['parts']) for m in keep)      # a goal can go on in the clip beside it
+    return keep, sorted({os.path.basename(u[0]) for u in used if not shown(u)} | closed)
+
+
+def opened(project):
+    import resolve_put as rp
+    resolve = rp.connect(); p = resolve.GetProjectManager().GetCurrentProject()
+    if not p or p.GetName() != project:
+        sys.exit(f"stills: the open project is \"{p.GetName() if p else 'none'}\", not \"{project}\". Open the right one first")
+    return resolve, p
 
 
 def timecode(f):
@@ -193,14 +224,21 @@ def main():
     if sys.argv[1:2] == ['crop']:
         return crop(sys.argv[2:])
     ap = argparse.ArgumentParser(usage=__doc__.split('Usage: ')[1]); ap.add_argument('package'); ap.add_argument('--out', required=True); how = ap.add_mutually_exclusive_group(required=True)
-    how.add_argument('--project'); how.add_argument('--as-shot', action='store_true'); ap.add_argument('--type'); ap.add_argument('--clip')
+    how.add_argument('--project'); how.add_argument('--as-shot', action='store_true'); ap.add_argument('--type'); ap.add_argument('--clip'); ap.add_argument('--sequence'); ap.add_argument('--dry', action='store_true')
     ap.add_argument('--count', type=int, default=5); ap.add_argument('--around', type=float, default=0.5); ap.add_argument('--at', action='append', default=[])
     o = ap.parse_args(); d = hrstate._read(o.package, None); said = pairs(o.at, '--at CLIP=X,Y, such as 0123=0.62,0.55')
     if not d or 'moments' not in d:
         sys.exit('stills: that is not a package from moments.py')
-    todo = [(n, m) for n, m in enumerate((m for m in d['moments'] if m['key'] is not None), 1) if (not o.type or m['type'] in o.type.split(',')) and (not o.clip or o.clip in m['clip'])]
+    if o.sequence and not o.project:
+        sys.exit('stills: --sequence needs --project, because the timeline is read from Resolve')
+    keep, without = in_sequence(opened(o.project)[1], o.sequence, d['moments']) if o.sequence else (d['moments'], [])
+    if without:
+        print(f"In the sequence, but with no play from this package: {', '.join(without)}")
+    todo = [(n, m) for n, m in enumerate((m for m in d['moments'] if m['key'] is not None), 1) if (not o.type or m['type'] in o.type.split(',')) and (not o.clip or any(c and c in m['clip'] for c in o.clip.split(','))) and m in keep]
     if not todo:
         sys.exit('stills: no moment with a key instant fits that')
+    if o.dry:
+        return print('\n'.join(f"{n:02d} {moments.label(m)} - {m['clip']} at {m['key']:.1f} s" for n, m in todo))
     os.makedirs(o.out, exist_ok=True); notes = hrstate._read(os.path.join(o.out, NOTES), {}); jobs, failed = [], []
     for n, m in todo:
         path = next(x['path'] for x in m['parts'] if x['clip'] == m['clip']); name = f"{n:02d} {moments.label(m)} - {os.path.splitext(m['clip'])[0]}".replace('/', '-')

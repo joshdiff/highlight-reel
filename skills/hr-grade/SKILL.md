@@ -1,11 +1,13 @@
 ---
 name: hr-grade
-description: Highlight reel deliverable stage (Resolve path) — give every clip its own correction (exposure, white balance, saturation only ever reduced) so the whole reel lands on one consistent neutral-standard look, whatever the light was; solved from Resolve's rendered frames with look.py, applied as one CDL node per clip on top of Resolve colour management.
+description: Only for the automatic /highlight-reel route or when the person asks for it by name; never part of /hr-game, where the person grades each game once in its colour group. Highlight reel deliverable stage (Resolve path) — give every clip its own correction (exposure, white balance, saturation only ever reduced) so the whole reel lands on one consistent neutral-standard look, whatever the light was; solved from Resolve's rendered frames with look.py, applied as one CDL node per clip on top of Resolve colour management.
 ---
 
 # hr-grade — one consistent look, a correction per clip
 
 $ARGUMENTS
+
+**Not for `/hr-game`.** There the person grades each game once, in its colour group, and no clip gets a correction of its own unless they ask. If the open project has a colour group named after a game, stop and ask before adding any node.
 
 `S=$(dirname "$(find -L ~/.claude/skills ~/.claude/plugins -name hrstate.py -path '*highlight-reel/scripts/*' 2>/dev/null | head -1)")`. Shared rules: `$S/../reference/quality-bar.md`. Uses the davinci-resolve MCP.
 

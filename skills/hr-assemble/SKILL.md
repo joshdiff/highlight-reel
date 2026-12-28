@@ -53,6 +53,12 @@ Pick the points from frames of the small copies: one per second, five per second
 
 **The person's own grade.** The project is colour managed (hr-project step 2), so a saved grade that brings its own colour space transforms converts twice and comes out far too bright. Its first (camera to working space) and last (working space to Rec.709) nodes must be off; nodes between them keep working if they expect DaVinci Wide Gamut/Intermediate. A film-look LUT placed after the last transform needs that transform: then set the project AND both timelines to plain DaVinci YRGB instead, and solve exposure again. Never edit the person's nodes without a yes. When their grade is done on one shape, put the other shape's clips in the same colour group, copy clip-level nodes, and compare frames.
 
+**Opening card.** Every video starts with the same card: both teams' logos, the player's number and full name (left out on a team video), the kind of play and the date. Never add a score unless the person gives it. Take the names and date from the game's setup.
+- Logos: `~/.hr_work/library/logos/<club>/logo.png` (or `.svg`, clear background), with a note of where each came from. Look there before searching a new opponent's own site. Don't recolour or redraw one.
+- Draw it: `python3 $S/intro.py --ours <club> --theirs <club> --play Goal --name "<full name>" --number <n> --date <YYYY-MM-DD> --out <reel folder>/intro`. Leave out `--name` and `--number` for a team video. LOOK at both pictures before using them.
+- Add it to a COPY of the timeline, never the person's own. The first shot starts 2 seconds in, picture and sound together. The card's `.mov` goes on a video track above, from the very start; its last 0.4 seconds fade to clear over the first shot. Set the card's input colour space to Rec.709 Gamma 2.4 and give it no grade.
+- Check a test export: the card's blue and white match the `.png`, the shots after the card match the timeline without it frame for frame, sound is in step, and the shape is right.
+
 **Leave one wide and one vertical timeline**, named `<title> wide` and `<title> vertical`, and open the project on the wide one. Before the first import, list the timelines that are already there. Note the ID of every one this run creates, including the `_archived` copies the tools make. When both final timelines pass step 7, delete this run's other timelines by ID. Never delete one that was there before, or one the person has opened to work on or changed: list it instead. In a later run, use " v2" and leave the older pair alone.
 
 ## Done when

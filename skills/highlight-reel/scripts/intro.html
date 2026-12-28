@@ -1,0 +1,71 @@
+<!doctype html><meta charset="utf-8"><title>Intro card</title>
+<style>
+@font-face{font-family:Card;font-weight:500;src:url(__FONT_500__)}
+@font-face{font-family:Card;font-weight:800;src:url(__FONT_800__)}
+*{box-sizing:border-box;margin:0}
+@font-face{font-family:Play;src:url(__FONT_PLAY__)}
+body{position:relative;overflow:hidden;width:1920px;height:1080px;color:#fff;font-family:Card,sans-serif;text-transform:uppercase;line-height:.92;
+  background:radial-gradient(circle at 50% 42%,#1a6fd0,#003a7d 78%)}
+body.tall{width:1080px;height:1920px}
+svg{position:absolute;inset:0;width:100%;height:100%;opacity:.13;fill:none;stroke:#fff;stroke-width:8}
+.tall .w,body:not(.tall) .v{display:none}
+.logos{position:absolute;left:0;right:0;top:112px;height:380px;display:flex;justify-content:center;align-items:center;gap:130px}
+.logos canvas{width:380px;height:380px;object-fit:contain;filter:drop-shadow(0 0 3px #fff) drop-shadow(0 0 21px #ffffff66)}
+.vs{font-weight:800;font-size:110px}
+.words{position:absolute;left:0;right:0;top:535px;display:flex;flex-direction:column;align-items:center}
+.who{font-weight:800;white-space:nowrap;width:max-content;font-size:140px}
+.no{margin-right:.24em}
+.play{white-space:nowrap;width:max-content;line-height:1}
+.date{font-weight:500;font-size:50px;letter-spacing:.04em;margin-top:26px}
+.tall .logos{top:480px;height:400px;gap:36px}.tall .logos canvas{width:380px;height:400px}.tall .vs{font-size:90px}
+.tall .words{top:940px}.tall .date{font-size:56px;margin-top:34px}
+.no{color:#8fd3ff}
+.play{font-family:Play;font-size:190px;color:#002855;background:#fff;padding:14px 70px 18px;transform:skewX(-10deg);letter-spacing:.05em;margin-top:26px}
+.play:first-child{font-size:250px;margin-top:0}
+.tall .play{font-size:250px;margin-top:44px}
+.tall .play:first-child{font-size:270px;margin-top:20px}
+</style>
+<body>
+<svg class="w" viewBox="0 0 1920 1080"><path d="M960 60V152"/><circle cx="960" cy="302" r="150"/><rect x="60" y="60" width="1800" height="960"/></svg>
+<svg class="v" viewBox="0 0 1080 1920"><circle cx="540" cy="680" r="88"/><rect x="60" y="-20" width="960" height="1960"/></svg>
+<div class="logos"><canvas id="ours"></canvas><div class="vs">vs</div><canvas id="theirs"></canvas></div>
+<div class="words" id="words"></div>
+<script>
+const card = __CARD__;
+document.body.classList.toggle('tall', card.tall);
+
+// Logo files often have empty margins, or a haze of nearly clear pixels that the glow would turn into a pale box.
+async function logo(id, src) {
+  const img = new Image(); img.src = src; await img.decode();
+  const k = src.startsWith('data:image/svg') ? 1000 / img.naturalHeight : 1;
+  const w = Math.round(img.naturalWidth * k), h = Math.round(img.naturalHeight * k);
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d'); g.drawImage(img, 0, 0, w, h);
+  const d = g.getImageData(0, 0, w, h); let x0 = w, y0 = h, x1 = 0, y1 = 0;
+  for (let i = 3, p = 0; i < d.data.length; i += 4, p++) {
+    if (d.data[i] < 40) { d.data[i] = 0; continue; }
+    const x = p % w, y = (p - x) / w;
+    x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+  }
+  const out = document.getElementById(id); out.width = x1 - x0 + 1; out.height = y1 - y0 + 1;
+  out.getContext('2d').putImageData(d, -x0, -y0);
+}
+
+async function draw() {
+  await Promise.all(['800 50px Card', '500 50px Card', '50px Play'].map(f => document.fonts.load(f)));
+  const words = document.getElementById('words'), room = card.tall ? 860 : 1560;
+  const add = (cls, ...parts) => {                          // one line, made smaller if it is too long
+    const e = document.createElement('div'); e.className = cls; e.append(...parts); words.append(e);
+    const size = parseFloat(getComputedStyle(e).fontSize);
+    if (e.offsetWidth > room) e.style.fontSize = Math.floor(size * room / e.offsetWidth) + 'px';
+  };
+  if (card.name) {
+    const no = document.createElement('span'); no.className = 'no'; no.textContent = card.number ? '#' + card.number : '';
+    add('who', ...(card.number ? [no] : []), card.name);
+  }
+  add('play', card.play);
+  const date = document.createElement('div'); date.className = 'date'; date.textContent = card.date; words.append(date);
+  await Promise.all([logo('ours', card.ours), logo('theirs', card.theirs)]);
+}
+draw();
+</script>

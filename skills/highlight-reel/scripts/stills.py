@@ -137,9 +137,11 @@ def in_sequence(p, name, moments_):
     t = next((t for t in (p.GetTimelineByIndex(i + 1) for i in range(p.GetTimelineCount())) if t and t.GetName() == name), None)
     if not t:
         sys.exit(f'stills: there is no timeline "{name}" in "{p.GetName()}". It has: ' + ', '.join(sorted(p.GetTimelineByIndex(i + 1).GetName() for i in range(p.GetTimelineCount()))))
-    used, closed = [], set()
+    used, closed = [], set(); now = p.GetCurrentTimeline(); shown_now = bool(now) and now.GetUniqueId() == t.GetUniqueId()
+    if not shown_now and t.GetTrackCount('video') > 1:
+        print(f'Resolve only says which tracks are switched off for the timeline that is open. If one is off in "{name}", open it first')
     for track in range(1, t.GetTrackCount('video') + 1):
-        if not t.GetIsTrackEnabled('video', track):
+        if shown_now and not t.GetIsTrackEnabled('video', track):          # for any other timeline Resolve calls every track off
             continue
         for i in t.GetItemListInTrack('video', track) or []:
             m = i.GetMediaPoolItem(); f = m and m.GetClipProperty('File Path')

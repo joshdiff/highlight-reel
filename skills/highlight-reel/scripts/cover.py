@@ -35,7 +35,7 @@ def page(a, shape, crop, full):
         number = f'<span class="no">#{html.escape(a.number.lstrip("#"))}</span> ' if a.number else ''
         who = f'{number}{html.escape(first)} <br>{html.escape(last)}'
     else:
-        who = f'<span class="team">{html.escape(a.team)}</span>'
+        who = f'<span class="team">{html.escape(a.team)}</span>' + (f' {html.escape(a.group)}' if a.group else '')
     parts = {'CLASS': ('tall' if shape == 'vertical' else 'wide') + (' scored' if a.score else ''),
              'PLACE': f'width:{full * k:.2f}px;left:{-left * k:.2f}px;top:{-top * k:.2f}px',
              'MIDDLE': middle, 'WHO': who, 'PLAY': html.escape(a.play), 'DATE': f'{day:%B} {day.day}, {day.year}',
@@ -60,6 +60,7 @@ def main():
     p.add_argument('--ours', required=True); p.add_argument('--theirs', required=True); p.add_argument('--score', default='')
     p.add_argument('--play', required=True, help='the label: Goal, Goals, Big saves')
     p.add_argument('--name', default=''); p.add_argument('--number', default=''); p.add_argument('--team', default='')
+    p.add_argument('--group', default='', help='age group beside the team, such as GU15')
     p.add_argument('--date', required=True, help='YYYY-MM-DD'); p.add_argument('--out', required=True)
     a = p.parse_args()
     if a.score and not re.fullmatch(r'\d+\s*[-–]\s*\d+', a.score):

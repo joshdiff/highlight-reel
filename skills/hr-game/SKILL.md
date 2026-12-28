@@ -74,9 +74,10 @@ python3 $S/resolve_put.py "<package>.json" --project "<name>"
 ```
 Then put them back on the page and timeline they had open, and tell them they can use Resolve again.
 
-**10. Grade and finish** (the person). One grade per game, in the color group named after the game (Color page, Group Post-Clip); every timeline with clips of that game follows. Trims, speed changes and music are theirs too.
+**10. Grade and finish** (the person). One grade per game, in the color group named after the game (Color page, Group Pre-Clip), as the base for every clip; every timeline with clips of that game follows. Clip fixes come after it, on the clip, and Group Post-Clip stays empty. A game already graded in Group Post-Clip stays as it is. Trims, speed changes and music are theirs too.
 
 **11. Extras, only what they ask for** (Claude), for the video they are about to export:
+- **Clips that are too dark or burnt out under their grade:** `/hr-grade`, "Clip fixes on top of a person's grade". It lists them, shows before and after, and fixes only the ones they pick.
 - **Stills:** only from the plays in the timeline that is being exported; `--sequence` reads them from it as it is cut now. Look at the list from `--dry` first: it also names clips in the timeline that have no play in this package (give another package for those). Resolve can't be used while the pictures are made. Look at every picture, say which are best and which don't work, and let them pick. Then crop those.
   ```
   python3 $S/stills.py "<package>.json" --project "<name>" --out "<folder>" --sequence "<timeline>" --dry

@@ -126,7 +126,7 @@ footer{grid-column:1/-1;border-top:1px solid var(--line);padding:10px 16px 14px;
     <label class="wide">Anything else that stands out <input type="text" id="q_other" placeholder="White headband"></label></div></fieldset>
   <fieldset><legend>Uniform in this game</legend><div class="grid">
     <label>Team <input type="text" id="q_team" list="teams"></label><label>Shirt color <input type="text" id="q_shirt" list="shirts"></label>
-    <label>Shorts color (optional) <input type="text" id="q_shorts"></label><label>Undersleeves (optional) <input type="text" id="q_sleeves" placeholder="White"></label><label>Our goalkeeper's kit color <input type="text" id="q_keeper" placeholder="Green"></label><label>Opponent's shirt color (optional) <input type="text" id="q_opponent"></label></div>
+    <label>Shorts color (optional) <input type="text" id="q_shorts"></label><label>Undersleeves (optional) <input type="text" id="q_sleeves" placeholder="White"></label><label>Our goalkeeper's kit color <input type="text" id="q_keeper" placeholder="Bright yellow"></label><label>Opponent's goalkeeper (optional) <input type="text" id="q_their_keeper" placeholder="Dark green"></label><label>Opponent's shirt color (optional) <input type="text" id="q_opponent"></label></div>
     <datalist id="teams"></datalist><datalist id="shirts"></datalist></fieldset>
   <fieldset><legend>Plays to find</legend><div class="pick">
     <label><input type="radio" name="set" value="all" checked>All highlights</label><label><input type="radio" name="set" value="goal">Only goals</label><label><input type="radio" name="set" value="own">Choose</label></div>
@@ -375,7 +375,7 @@ addEventListener('keydown', e => {
     ArrowDown: () => step(1), ArrowUp: () => step(-1), '[': () => move(-1), ']': () => move(1)}[e.key.length === 1 ? e.key.toLowerCase() : e.key];
   if (k && !e.repeat) { e.preventDefault(); k(); }
 });
-const F = ['name', 'number', 'position', 'hair', 'footwear', 'build', 'other', 'team', 'shirt', 'shorts', 'sleeves', 'keeper', 'opponent'];
+const F = ['name', 'number', 'position', 'hair', 'footwear', 'build', 'other', 'team', 'shirt', 'shorts', 'sleeves', 'keeper', 'opponent', 'their_keeper'];
 const playsText = l => l.length === 1 ? l[0] + 's only' : O && String(l) === String(O.highlights) ? 'all highlights' : l.join(', ');
 const radio = (n, val) => { const r = document.querySelector(`input[name=${n}][value=${val}]`); if (r) r.checked = true; };
 const chosen = n => document.querySelector(`input[name=${n}]:checked`).value;
@@ -391,7 +391,7 @@ async function openSetup() {
   if (l) radio('every', !l.everyone || String(l.everyone) === String(O.everyone.good) ? 'good' : l.everyone.length ? 'main' : 'none');
   if (l?.player_id && O.players.some(p => p.id === l.player_id)) $('player_id').value = l.player_id;
   usePlayer();
-  if (l) { radio('kind', l.kind); radio('set', String(l.plays) === String(O.highlights) ? 'all' : String(l.plays) === 'goal' ? 'goal' : 'own'); for (const k of ['team', 'shirt', 'shorts', 'sleeves', 'keeper', 'opponent']) $('q_' + k).value = l[k] || ''; }
+  if (l) { radio('kind', l.kind); radio('set', String(l.plays) === String(O.highlights) ? 'all' : String(l.plays) === 'goal' ? 'goal' : 'own'); for (const k of ['team', 'shirt', 'shorts', 'sleeves', 'keeper', 'opponent', 'their_keeper']) $('q_' + k).value = l[k] || ''; }
   $('oops').hidden = O.key; if (!O.key) $('oops').textContent = 'No Gemini key found on this computer. Set GEMINI_API_KEY and start this page again. Small copies are being made meanwhile.';
   $('go').disabled = !O.key; $('back').hidden = !S?.setup; shape(); v.pause(); $('setup').hidden = false; for (const e of document.querySelectorAll('header, aside, main, footer')) e.inert = true;
 }

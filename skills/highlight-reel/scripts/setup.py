@@ -70,7 +70,9 @@ def accept(d):
         raise ValueError('Enter the shirt color for this game')
     s = {'kind': kind, 'team': team, 'shirt': shirt, 'plays': plays,
          'everyone': EVERYONE.get(d.get('everyone'), []),
-         **{k: _text(d.get(k)) for k in ('shorts', 'sleeves', 'keeper', 'opponent')}}
+         **{k: _text(d.get(k)) for k in ('shorts', 'sleeves', 'keeper', 'opponent', 'their_keeper')}}
+    if {'save', 'keeper claim'} & {*plays, *s['everyone']} and not s['keeper']:      # without it the model picks a keeper, and it picked the wrong one
+        raise ValueError("Enter your goalkeeper's kit color for this game, so the other keeper's saves aren't counted as yours")
     if kind == 'team':
         if not team:
             raise ValueError('Enter the team name')
@@ -124,6 +126,8 @@ def describe(s):
     other = f" The opponents wear {s['opponent']}." if s.get('opponent') else ''
     if s.get('keeper'):
         other += f" That side's goalkeeper wears {s['keeper']}."
+    if s.get('their_keeper'):
+        other += f" The opponents' goalkeeper wears {s['their_keeper']}."
     plays, every = ', '.join(s['plays']), s.get('everyone') or []
     if s['kind'] == 'player':
         target = 'this player'
@@ -160,4 +164,4 @@ def describe(s):
         'For number, give the shirt number of whoever makes the play only if you can read it at some point in this clip. '
         'Otherwise leave it empty. Never guess it.',
         'For team, "ours" is the side ' + ('the player is on' if s['kind'] == 'player' else 'described above') +
-        '. A goalkeeper wears a different colour from the rest of the side, so go by the goal they defend.'])])
+        '. A goalkeeper wears a different colour from the rest of the side, so go by the kit described above, and by the goal they defend. When a goalkeeper matches neither description, answer "unsure".'])])

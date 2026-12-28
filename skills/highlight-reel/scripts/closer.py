@@ -47,7 +47,8 @@ def question(s, dur):
     kit = ', '.join(x for x in (s.get('shirt') and f"{s['shirt']} shirts", s.get('shorts') and f"{s['shorts']} shorts") if x)
     ask = [f'This is {dur:.1f} seconds of a soccer game.',
            f'"ours" is the side in {kit or "the described uniform"}.' + (f" The opponents wear {s['opponent']}." if s.get('opponent') else '')
-           + (f" Our goalkeeper wears {s['keeper']}." if s.get('keeper') else '')]
+           + (f" Our goalkeeper wears {s['keeper']}." if s.get('keeper') else '')
+           + (f" The opponents' goalkeeper wears {s['their_keeper']}." if s.get('their_keeper') else '')]
     if s['kind'] == 'player':
         facts = [f"number {s['number']}" if s.get('number') else '', f"{s['sleeves']} undersleeves" if s.get('sleeves') else '',
                  *(f'{w}: {s[k]}' for k, w in (('hair', 'hair'), ('footwear', 'boots'), ('build', 'build')) if s.get(k)), s.get('other') or '']

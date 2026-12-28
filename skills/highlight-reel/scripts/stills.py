@@ -14,10 +14,10 @@ Usage: python3 stills.py PACKAGE.json --out DIR --project NAME [--type goal,save
 Writes, for every moment, "<nn> <moment> - <clip> <1 to 5>.png" at the size of the original and one "... - pick.jpg" with all of them, the whole
 picture above and closer on the player below. Each is the sharpest frame of its part of the search, so they are different moments of the play. Only
 a person can tell which is the good one: sharp can still mean a hidden face. Then crop the numbers you like.
-The grade is that of the game's colour group in Resolve. The pictures are exported from a temporary timeline, which is taken out again; no grade,
+The grade is that of the game's colour group in Resolve, wherever it sits in the group. With --sequence, a clip's own nodes, such as a fix from fix.py, are in its pictures too. The pictures are exported from a temporary timeline, which is taken out again; no grade,
 render setting or other timeline is changed. Resolve shows its Color page meanwhile, so don't use it until this is done. --as-shot keeps the
 colours of the file (16-bit), and Log footage then looks flat."""
-import argparse, os, sys, time
+import argparse, functools, os, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import decode, hrstate, moments
 import timeline_export as te
@@ -73,8 +73,9 @@ def as_shot(jobs):
     return []
 
 
-def graded(jobs, project):
-    """Export every frame from Resolve in its game's colour group → what went wrong. Everything is put back as it was."""
+def graded(jobs, project, own=()):
+    """Export every frame from Resolve in its game's colour group → what went wrong. Everything is put back as it was.
+    own: clips of the sequence with nodes of their own (item, file, from, to in seconds); their pictures get those nodes too."""
     import cv2, resolve_put as rp
     resolve, p = opened(project); bad = []
     if p.IsRenderingInProgress():
@@ -108,6 +109,9 @@ def graded(jobs, project):
                     step = max(1, round(float(j['info']['fps']) / 29.97)); made = pool.AppendToTimeline([{'mediaPoolItem': items[j['path']], 'startFrame': n, 'endFrame': n + 2 * step - 1, 'mediaType': 1}])
                     if not made or not made[0] or not made[0].AssignToColorGroup(groups[j['game']]):
                         bad.append(f'{os.path.basename(f)}: not placed in the colour group'); continue
+                    at_s = n / float(j['info']['fps']); mine = next((i for i, path, a, b in own if path == j['path'] and a - 0.05 <= at_s <= b + 0.05), None)
+                    if mine and not mine.CopyGrades(made):
+                        bad.append(f"{os.path.basename(f)}: without the clip's own nodes")
                     others = [s for g, _, s in j['frames'] if g != f]
                     for tries in range(6):          # right after a jump the export can still be the picture before it
                         t.SetCurrentTimecode(timecode(made[0].GetStart())); time.sleep(0.15 + 0.1 * tries)
@@ -132,12 +136,12 @@ def graded(jobs, project):
 
 
 def in_sequence(p, name, moments_):
-    """The moments whose key instant is in that timeline as it is cut now, and the names of its clips that hold none of them.
+    """The moments whose key instant is in that timeline as it is cut now, the names of its clips that hold none of them, and its clips with nodes of their own.
     Clips and tracks that are switched off don't count. A compound clip can't be looked into, so it is named too."""
     t = next((t for t in (p.GetTimelineByIndex(i + 1) for i in range(p.GetTimelineCount())) if t and t.GetName() == name), None)
     if not t:
         sys.exit(f'stills: there is no timeline "{name}" in "{p.GetName()}". It has: ' + ', '.join(sorted(p.GetTimelineByIndex(i + 1).GetName() for i in range(p.GetTimelineCount()))))
-    used, closed = [], set(); now = p.GetCurrentTimeline(); shown_now = bool(now) and now.GetUniqueId() == t.GetUniqueId()
+    used, own, closed = [], [], set(); now = p.GetCurrentTimeline(); shown_now = bool(now) and now.GetUniqueId() == t.GetUniqueId()
     if not shown_now and t.GetTrackCount('video') > 1:
         print(f'Resolve only says which tracks are switched off for the timeline that is open. If one is off in "{name}", open it first')
     for track in range(1, t.GetTrackCount('video') + 1):
@@ -148,14 +152,17 @@ def in_sequence(p, name, moments_):
             if m and not f and i.GetClipEnabled():
                 closed.add(i.GetName())
             if f and i.GetClipEnabled():
-                fps = float(te.media_info(f)['fps']); used.append((f, i.GetSourceStartFrame() / fps, (i.GetSourceEndFrame() + 1) / fps))
+                fps = float(te.media_info(f)['fps']); used.append((f, i.GetSourceStartFrame() / fps, (i.GetSourceEndFrame() + 1) / fps)); g = i.GetNodeGraph()
+                if g and (g.GetNumNodes() > 1 or g.GetToolsInNode(1) or g.GetLUT(1)):
+                    own.append((i, *used[-1]))
     path = lambda m: next(x['path'] for x in m['parts'] if x['clip'] == m['clip']); inside = lambda m, u: path(m) == u[0] and u[1] - 0.05 <= m['key'] <= u[2] + 0.05
     keep = [m for m in moments_ if m['key'] is not None and any(inside(m, u) for u in used)]
     shown = lambda u: any(inside(m, u) or any(x['path'] == u[0] and x['start'] < u[2] and x['end'] > u[1] for x in m['parts']) for m in keep)      # a goal can go on in the clip beside it
-    return keep, sorted({os.path.basename(u[0]) for u in used if not shown(u)} | closed)
+    return keep, sorted({os.path.basename(u[0]) for u in used if not shown(u)} | closed), own
 
 
-def opened(project):
+@functools.lru_cache(maxsize=1)
+def opened(project):          # once: Resolve doesn't copy nodes between clips that were asked for over two connections
     import resolve_put as rp
     resolve = rp.connect(); p = resolve.GetProjectManager().GetCurrentProject()
     if not p or p.GetName() != project:
@@ -233,7 +240,7 @@ def main():
         sys.exit('stills: that is not a package from moments.py')
     if o.sequence and not o.project:
         sys.exit('stills: --sequence needs --project, because the timeline is read from Resolve')
-    keep, without = in_sequence(opened(o.project)[1], o.sequence, d['moments']) if o.sequence else (d['moments'], [])
+    keep, without, own = in_sequence(opened(o.project)[1], o.sequence, d['moments']) if o.sequence else (d['moments'], [], [])
     if without:
         print(f"In the sequence, but with no play from this package: {', '.join(without)}")
     todo = [(n, m) for n, m in enumerate((m for m in d['moments'] if m['key'] is not None), 1) if (not o.type or m['type'] in o.type.split(',')) and (not o.clip or any(c and c in m['clip'] for c in o.clip.split(','))) and m in keep]
@@ -254,7 +261,7 @@ def main():
             jobs.append({'n': n, 'name': name, 'path': path, 'info': info, 'game': m['game'], 'key': key, 'where': where, 'frames': frames, 'graded': not o.as_shot})
         except Exception as e:
             failed.append(f'{name}: {str(e)[:300]}')
-    failed += as_shot(jobs) if o.as_shot else graded(jobs, o.project) if jobs else []
+    failed += as_shot(jobs) if o.as_shot else graded(jobs, o.project, own) if jobs else []
     for j in jobs:
         have = [(i, f, n) for i, (f, n, _) in enumerate(j['frames'], 1) if os.path.exists(f)]
         for i, f, n in have:

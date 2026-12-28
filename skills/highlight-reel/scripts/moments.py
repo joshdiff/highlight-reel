@@ -49,7 +49,7 @@ def from_review(rv, game):
         if not any(g['team'] == p['team'] and g['clip'] == p['clip'] and min(g['end'], p['end']) > max(g['start'], p['start']) for g in goals):
             goals.append(p)
     good = [p for p in good if p['action'] != 'goal' or any(p is g for g in goals)]
-    no_goal = [p for p in plays.values() if p['action'] == 'goal' and (p['tag'] == 'wrong' or p['decision'] == 'denied')]      # a person said it wasn't one
+    no_goal = [p for p in plays.values() if 'goal' in (p['action'], p['model_action']) and (p['tag'] == 'wrong' or p['decision'] == 'denied')]      # a person said it wasn't one
     for p in good:
         with_goal = next((g for g in goals if g is not p and g['team'] == p['team'] and review.near(p, g, 1)), None)
         if with_goal and p['action'] in ('assist', 'shot', 'celebration'):

@@ -120,8 +120,6 @@ def subclip(storage, path, x, have):
 def timeline(p, pool, name, rows, items, asp):
     """One timeline from the full source clips already in the project → (timeline, what Resolve refused). Built through the API, not
     from the FCPXML: an import adds every source clip again, follows the project's shape and drops the markers."""
-    if not p.GetTimelineCount():                 # Resolve only takes 29.97 on a project that has no timeline yet
-        p.SetSetting('timelineFrameRate', '29.97')
     W, H = te.OUT_SIZES[asp]; t = pool.CreateEmptyTimeline(name); bad = []
     if not t:
         return None, [f'{name}: timeline not created']
@@ -131,7 +129,7 @@ def timeline(p, pool, name, rows, items, asp):
     if (str(t.GetSetting('timelineResolutionWidth')), str(t.GetSetting('timelineResolutionHeight'))) != (str(W), str(H)):
         bad.append(f'{name}: size is not {W}x{H}')
     if not str(t.GetSetting('timelineFrameRate')).startswith('29.97'):
-        bad.append(f"{name}: runs at {t.GetSetting('timelineFrameRate')} fps, not 29.97. The project was started at another rate: use a new one")
+        bad.append(f"{name}: runs at {t.GetSetting('timelineFrameRate')} fps, not 29.97")
     for r in rows:
         m = te.media_info(r['path']); fps = float(m['fps']); a = round(r['start'] * fps)
         made = pool.AppendToTimeline([{'mediaPoolItem': items[r['path']], 'startFrame': a, 'endFrame': max(a, round(r['end'] * fps) - 1)}])
@@ -149,6 +147,11 @@ def put(resolve, d, project):
     p = resolve.GetProjectManager().GetCurrentProject()
     if not p or p.GetName() != project:
         sys.exit(f"resolve_put: the open project is \"{p.GetName() if p else 'none'}\", not \"{project}\". Open the right one first")
+    if not p.GetTimelineCount():                 # Resolve only takes 29.97 on a project that has no timeline yet
+        p.SetSetting('timelineFrameRate', '29.97')
+    rate = p.GetSetting('timelineFrameRate')
+    if not str(rate).startswith('29.97'):
+        sys.exit(f'resolve_put: "{project}" runs at {rate} fps, not 29.97, and that can\'t be changed once it has timelines. Nothing was added. Use a new project')
     pool = p.GetMediaPool(); before = p.GetCurrentTimeline(); was = pool.GetCurrentFolder(); root = pool.GetRootFolder()
     is_sub = lambda i: bool(i.GetThirdPartyMetadata(MOMENT))          # a subclip has its source's file path too
     every = clips(root); known = {}

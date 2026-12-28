@@ -43,7 +43,8 @@ SCHEMA = {'type': 'object', 'required': ['visible', 'moments'], 'properties': {
         'start': {'type': 'number', 'description': 'seconds from the start of this video'},
         'end': {'type': 'number', 'description': 'seconds from the start of this video'},
         'assist_start': {'type': 'number', 'description': 'goals only: when the assisting player starts the pass, if it is in this video'},
-        'celebration_end': {'type': 'number', 'description': 'goals only: when the celebration or high fives end, if they are in this video'},
+        'in_net': {'type': 'number', 'description': 'goals only: when the ball is first seen in the net'},
+        'scorer_back': {'type': 'number', 'description': 'goals only: when the scorer is first clearly seen again after that, celebrating'},
         'confidence': {'type': 'number', 'description': '0 to 1: that this is the described player or team doing this'},
         'sure': {'type': 'number', 'description': '0 to 1: that this kind of play really happens, whoever makes it'},
         'evidence': {'type': 'string', 'description': 'what identifies the player or team, and the action, one sentence'}}}}}}
@@ -127,18 +128,22 @@ def who(visible, m, cutoff):
     return 'player' if m['involved'] == 'yes' and m['confidence'] >= cutoff else 'maybe'
 
 
-GOAL_EDGES = ('assist_start', 'celebration_end')
+GOAL_EDGES = ('assist_start', 'in_net', 'scorer_back')
+JOY_S = 2.0                     # how much of a celebration a goal keeps: a brief beat before the next one
 
 
 def whole_goal(g, moments):
-    """Stretch a goal over its assist and celebration, also when the model listed those as plays of their own."""
+    """From the assist to a brief look at the celebration, also when the model listed those as plays of their own."""
     for m in moments:
         if m.get('team') == g.get('team'):
             if m['action'] == 'assist' and m['start'] <= g['start'] <= m['end'] + 5:
                 g['assist_start'] = min(m['start'], g.get('assist_start', m['start']))
             if m['action'] == 'celebration' and g['start'] <= m['start'] <= g['end'] + 10:
-                g['celebration_end'] = max(m['end'], g.get('celebration_end', 0))
-    g['start'] = min(g['start'], g.get('assist_start', g['start'])); g['end'] = max(g['end'], g.get('celebration_end', 0))
+                g['scorer_back'] = min(m['start'], g.get('scorer_back', m['start']))
+    g['start'] = min(g['start'], g.get('assist_start', g['start']))
+    seen = [g[k] for k in ('in_net', 'scorer_back') if g.get(k, -1) >= g['start']]
+    if seen:                    # in view again: hold for JOY_S. Ball in the net but no scorer yet: a little longer
+        g['end'] = max(seen) + JOY_S * (1 if 'scorer_back' in g else 2)
 
 
 def combine(parts, dur, cutoff, plays=setup.PLAYS):
@@ -165,7 +170,7 @@ def combine(parts, dur, cutoff, plays=setup.PLAYS):
                 moments[moments.index(twin)] = best
     for g in moments:
         if g['action'] == 'goal':
-            whole_goal(g, moments)
+            whole_goal(g, moments); g['end'] = round(min(dur, max(g['end'], g['start'] + 0.5)), 2)
     moments.sort(key=lambda m: m['start'])
     visible = any(p[2] for p in parts)
     rank = {'keep': 2, 'review': 1, 'drop': 0}

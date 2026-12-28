@@ -138,9 +138,9 @@ def describe(s):
     kinds = {*s['plays'], *every}
     return '\n\n'.join([ask, RULES + ' ' + how, ' '.join([
         *(['A goal counts only when the ball goes into the net, or when what follows (celebration, kick-off) proves it did. '
-           'Report the whole goal as one play: start when the assisting player starts the pass (or the run-up, or the solo run, if there is no assist) and end when '
+           'Report the whole goal as one play: start when the assisting player starts the pass (or the run-up, or the solo run, if there is no assist), but not before the camera has found the play, and end when '
            'the celebration is over, after the last hug or high five, or when the camera leaves it. Never stop at the shot. '
-           'Give assist_start and celebration_end only if you can see them in this video. '
+           'Give assist_start, in_net and scorer_back only if you can see them in this video. '
            'If players celebrate a goal that is not in this video, because it was filmed just before, report that as a celebration.'] if 'goal' in kinds else []),
         *(['An assist is the last pass before a goal by the same team.'] if 'assist' in kinds else []),
         *(['A save is a goalkeeper stopping a shot that was on target, not just picking up a loose ball. '

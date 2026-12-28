@@ -41,7 +41,9 @@ Steps 2-5 and 7 also apply to the two files from `goals_timeline.py` (add `--par
 **Vertical framing** (`--framing`; never assume the action is centred). In this order:
 1. The player making the play is in frame, and so is the ball as it is shot.
 2. Stay with the ball until it is seen in the net, plus about half a second.
-3. Go back to the scorer and stay with them through the celebration.
+3. Go back to the scorer and hold about 2 seconds: a brief celebration, then the next goal.
+
+Start a goal only where the camera has found the play, even if that cuts part of the build-up.
 
 Pick the points from frames of the small copies: one per second, five per second from the last pass to the net. Use as few as pass (aim for 12 or fewer per goal), because the person adjusts these keyframes by hand. Check test crops at the last pass, the shot, the ball in the net and the scorer afterwards. List every moment where player and ball can't both fit.
 

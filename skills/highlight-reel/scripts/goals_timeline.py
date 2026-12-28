@@ -9,7 +9,7 @@ Writes <out>/<name> wide.fcpxml and <name> vertical.fcpxml (default out: REVIEW_
   --framing    JSON that moves the vertical crop: {"<clip>": [{"t": seconds in the clip, "x": 0 to 1}, ...]}, x = the point of
                the picture's width to centre. Straight moves between points, written as keyframes; other clips stay centred
 
-A goal runs from the assist to the end of the celebration. It can span two clips (review.goal_parts); a "+" follows the
+A goal runs from the assist to about 2 seconds of celebration. It can span two clips (review.goal_parts); a "+" follows the
 goal's name on its later parts. What is missing is printed. Each goal is the ORIGINAL file where it is, trimmed in the timeline to the reviewed start and end, so every edge can be
 pulled out again in Resolve. A marker says who scored, if known. The vertical one starts as a centred crop that
 fills the frame; reframing (Smart Reframe, or by hand) happens in Resolve. Colour stays as the camera recorded it.

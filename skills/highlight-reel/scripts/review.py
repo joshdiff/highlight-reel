@@ -16,7 +16,7 @@ Everything is kept in $HR_HOME/review/<folder>-<id>/ :
   review.json   your choices            written here only, on every click: tagging again can't change them
   picks.json    the result, written by "Finish review": approved plays in order, each with its full original clip and a suggested trim, plus
                 the undecided ones under "maybe", and the whole game's plays under "game" (also in
-                plays.csv, for a spreadsheet). "goals" = our approved goals, all of them, from assist to celebration;
+                plays.csv, for a spreadsheet). "goals" = our approved goals, all of them, from the assist to a brief celebration;
                 goals_timeline.py puts them
                 in Resolve timelines"""
 import csv, hashlib, json, os, re, signal, subprocess, sys, threading, time, webbrowser
@@ -42,7 +42,7 @@ BUILD_UP = ('assist', 'pass', 'cross', 'shot', 'dribble', 'header', 'interceptio
 
 
 def goal_parts(p, tags):
-    """(parts, missing) of one goal, assist to celebration. Short clips can split a goal, so the clip recorded just before
+    """(parts, missing) of one goal, from the assist to a brief celebration. Short clips can split a goal, so the clip recorded just before
     or after is joined when the goal touches that edge and the model saw the build-up or the celebration there.
     missing: 'assist', 'celebration', for a person to check; empty when the model wasn't asked."""
     t = tags.get(p['clip'], {}); clips = sorted((x for x in tags.items() if x[1].get('recorded')), key=lambda x: (x[1]['recorded'], x[0]))
@@ -50,7 +50,7 @@ def goal_parts(p, tags):
     part = lambda clip, x, a, b: {'clip': clip, 'path': x['path'], 'start': a, 'end': b, 'main': False,
                                   'proxy': max(x['proxies'], key=lambda q: min(q['at'] + q['length'], b) - max(q['at'], a))}
     parts = [{**{k: p[k] for k in ('clip', 'path', 'start', 'end', 'proxy')}, 'main': True}]
-    has = {'assist': p.get('assist_start') is not None, 'celebration': p.get('celebration_end') is not None}
+    has = {'assist': p.get('assist_start') is not None, 'celebration': p.get('scorer_back') is not None}
     if at is not None and not p.get('alone'):
         gap = lambda i: clips[i + 1][1]['recorded'] - clips[i][1]['recorded'] - clips[i][1]['duration']
         if at and not has['assist'] and p['start'] <= EDGE_S and -2 <= gap(at - 1) <= 15:
@@ -58,11 +58,11 @@ def goal_parts(p, tags):
             m = [m for m in x.get('moments') or [] if m.get('team') == 'ours' and m['action'] in BUILD_UP and m['end'] >= x['duration'] - 5]
             if m and x.get('proxies'):
                 parts.insert(0, part(c, x, max(0, m[-1]['start'] - 0.5), x['duration'])); has['assist'] = True
-        if at + 1 < len(clips) and p['end'] >= t['duration'] - EDGE_S and -2 <= gap(at) <= 30:
+        if at + 1 < len(clips) and not has['celebration'] and p['end'] >= t['duration'] - EDGE_S and -2 <= gap(at) <= 30:
             c, x = clips[at + 1]; found = x.get('moments') or []
             m = next((m for m in found if m['action'] == 'celebration' and m.get('team') != 'opponents' and m['start'] <= 15), None)
             if m and x.get('proxies') and not any(g['action'] == 'goal' and g['start'] <= m['start'] for g in found):
-                parts.append(part(c, x, max(0, m['start'] - 0.5), m['end'])); has['celebration'] = True
+                parts.append(part(c, x, max(0, m['start'] - 0.5), min(m['end'], m['start'] + tag.JOY_S))); has['celebration'] = True
     asked = 'assist_start' in p
     return parts, [k for k in has if asked and not has[k]]
 

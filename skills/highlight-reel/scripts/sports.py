@@ -17,7 +17,7 @@ def load(sport):
     p = os.path.join(SPORTS_DIR, sport or '', 'pack.json')
     if not sport or not os.path.exists(p):
         sys.exit(f'sports: no pack for {sport!r}; available: {available()}')
-    d = json.load(open(p)); d['doc'] = os.path.join(SPORTS_DIR, sport, 'pack.md')
+    d = json.load(open(p, encoding='utf-8')); d['doc'] = os.path.join(SPORTS_DIR, sport, 'pack.md')
     return d
 
 

@@ -132,19 +132,25 @@ def graded(jobs, project):
 
 
 def in_sequence(p, name, moments_):
-    """The moments whose key instant is in that timeline as it is cut now, and the names of its clips that hold none of them. Clips switched off don't count."""
+    """The moments whose key instant is in that timeline as it is cut now, and the names of its clips that hold none of them.
+    Clips and tracks that are switched off don't count. A compound clip can't be looked into, so it is named too."""
     t = next((t for t in (p.GetTimelineByIndex(i + 1) for i in range(p.GetTimelineCount())) if t and t.GetName() == name), None)
     if not t:
         sys.exit(f'stills: there is no timeline "{name}" in "{p.GetName()}". It has: ' + ', '.join(sorted(p.GetTimelineByIndex(i + 1).GetName() for i in range(p.GetTimelineCount()))))
-    used = []
+    used, closed = [], set()
     for track in range(1, t.GetTrackCount('video') + 1):
+        if not t.GetIsTrackEnabled('video', track):
+            continue
         for i in t.GetItemListInTrack('video', track) or []:
             m = i.GetMediaPoolItem(); f = m and m.GetClipProperty('File Path')
+            if m and not f and i.GetClipEnabled():
+                closed.add(i.GetName())
             if f and i.GetClipEnabled():
                 fps = float(te.media_info(f)['fps']); used.append((f, i.GetSourceStartFrame() / fps, (i.GetSourceEndFrame() + 1) / fps))
     path = lambda m: next(x['path'] for x in m['parts'] if x['clip'] == m['clip']); inside = lambda m, u: path(m) == u[0] and u[1] - 0.05 <= m['key'] <= u[2] + 0.05
     keep = [m for m in moments_ if m['key'] is not None and any(inside(m, u) for u in used)]
-    return keep, sorted({os.path.basename(u[0]) for u in used if not any(inside(m, u) for m in keep)})
+    shown = lambda u: any(inside(m, u) or any(x['path'] == u[0] and x['start'] < u[2] and x['end'] > u[1] for x in m['parts']) for m in keep)      # a goal can go on in the clip beside it
+    return keep, sorted({os.path.basename(u[0]) for u in used if not shown(u)} | closed)
 
 
 def opened(project):

@@ -1,10 +1,11 @@
 """Photos from a package, once the game is graded: a few frames around every key instant (the shot, the save) to pick from, then crops.
 
-Usage: python3 stills.py PACKAGE.json --out DIR --project NAME [--type goal,save] [--clip 0123] [--count 5] [--around 0.5] [--at CLIP=X,Y]
+Usage: python3 stills.py PACKAGE.json --out DIR --project NAME [--type goal,save] [--clip 0123,0145] [--count 5] [--around 0.5] [--at CLIP=X,Y]
        python3 stills.py PACKAGE.json --out DIR --as-shot [...]          without Resolve and without a grade
        python3 stills.py crop DIR 01=2,4 [03=1] [--at 01=X,Y]            16x9, 4x5 and 9x16 of the ones you picked
   PACKAGE.json  from moments.py
   --project     the name of the project that is open in Resolve, with the game in it (resolve_put.py) and its colour group graded
+  --clip        only these clips: for a video, the ones that are in its timeline
   --around      how far from the key instant to look, in seconds each way
   --at          where the player is, 0 to 1 from the left and from the top. Else the framing follow.py put in the package is used
 
@@ -198,7 +199,7 @@ def main():
     o = ap.parse_args(); d = hrstate._read(o.package, None); said = pairs(o.at, '--at CLIP=X,Y, such as 0123=0.62,0.55')
     if not d or 'moments' not in d:
         sys.exit('stills: that is not a package from moments.py')
-    todo = [(n, m) for n, m in enumerate((m for m in d['moments'] if m['key'] is not None), 1) if (not o.type or m['type'] in o.type.split(',')) and (not o.clip or o.clip in m['clip'])]
+    todo = [(n, m) for n, m in enumerate((m for m in d['moments'] if m['key'] is not None), 1) if (not o.type or m['type'] in o.type.split(',')) and (not o.clip or any(c and c in m['clip'] for c in o.clip.split(',')))]
     if not todo:
         sys.exit('stills: no moment with a key instant fits that')
     os.makedirs(o.out, exist_ok=True); notes = hrstate._read(os.path.join(o.out, NOTES), {}); jobs, failed = [], []

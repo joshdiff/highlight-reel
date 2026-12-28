@@ -15,7 +15,28 @@ Player profiles get smarter with every game: reference photos, which identifying
 - **Finishing:** ffmpeg (no editing app needed), DaVinci Resolve (via its MCP server), or an FCPXML handoff to Final Cut / Premiere
 - **Deliverables:** social reel, recruiting tape, scoring reel, season reel. Any of 9:16, 1:1, 4:5, 16:9.
 
-## How it works
+## Two ways to use it
+
+- **`/hr-game`: you stay in charge.** A model finds the plays, you confirm them, and the video is laid out in your Resolve project. You grade and export. Described under [Live clip review](#live-clip-review-experimental) and [Moments and packages](#moments-and-packages-experimental).
+- **`/hr-session`, then `/highlight-reel`: automatic.** Claude answers everything after the first questions, up to the finished files.
+
+| `/hr-game` step | Who |
+|---|---|
+| Copy the clips into a folder named `YYYY-MM-DD vs Opponent` | you |
+| Open the review page (`review.py`) | Claude |
+| Say who plays, in which colors, which plays; press Start | you |
+| Scan every clip (`tag.py`), then a second look (`closer.py`) | automatic, Gemini |
+| Approve or deny the plays, fix the numbers | you |
+| Save to the library (`moments.py add`) | Claude |
+| Say which video: postgame, weekend, season, recruiting | you |
+| Pick the plays (`moments.py package`), frame the vertical one (`follow.py`) | Claude, Gemini |
+| Open the season project in Resolve | you |
+| Fill it (`resolve_put.py`) | Claude |
+| Grade the game once in its color group, finish the edit | you |
+| Stills, covers, softer screams for the video you're about to export | Claude, only if you ask |
+| Export | you |
+
+## The automatic route
 
 ```
 /hr-session  — plan the day: game folders → cameras → teams → orders (the only step that asks questions)
@@ -30,13 +51,14 @@ Player profiles get smarter with every game: reference photos, which identifying
 |---|---|
 | `/hr-config` | One-time machine setup and dependency check |
 | `/hr-library` | Clients, brands, players, teams, cameras (`/hr-profile` is an alias) |
+| `/hr-game` | One game with your review, your grade and your export; run it again to go on where you left off |
 | `/hr-session` | Plan a day: several games, teams, players, clients |
 | `/hr-setup` | Quick path: one game, one reel |
 | `/highlight-reel` | Run / resume the queue; `status`; `from <stage>` |
 | `/hr-ingest`, `/hr-survey` | Game stages |
 | `/hr-find` | Target stage |
 | `/hr-select`, `/hr-direct`, `/hr-finish`, `/hr-export` | Deliverable stages (ffmpeg path) |
-| `/hr-project`, `/hr-assemble`, `/hr-grade`, `/hr-title` | Deliverable stages (Resolve path) |
+| `/hr-project`, `/hr-assemble`, `/hr-grade`, `/hr-title` | Deliverable stages (Resolve path). `/hr-grade` corrects clip by clip, so it isn't used by `/hr-game` |
 
 ## Live clip review (experimental)
 A page that opens in your browser, asks what to look for, and then shows only the plays a model found, for you to approve or deny while the rest are still processing. The reel builds up along the bottom.
@@ -72,7 +94,7 @@ python3 resolve_put.py ~/.hr_work/packages/<name>.json --project "<the open Reso
 - Each game gets its own bin in `01 GAMES` (`FOOTAGE`, `MOMENTS`, `_SEQUENCES`), and packages over several games go in `02 PACKAGES`, so one project can hold a team's season. Smart Bins only search the open project. Every new timeline puts its clips in their game's color group, so you grade a game once and all its sequences follow. Start with an empty project: its frame rate is set to 29.97 with the first timeline and can't be changed after.
 - A goal goes into a package only after you confirmed it on the review page. A play you denied for one reel can still be used in another video and carries the keyword `Denied before`; add `--no-denied` to leave those out. "Assist by" there says who made the last pass.
 - `python3 follow.py <package>.json`, run before `resolve_put.py`, makes the vertical timeline follow the player and the ball. Gemini points at both in still pictures, and the movement becomes a few Inspector keyframes you can edit. Look at the pictures it writes before you trust it. If it followed the wrong player, run it again with `--who 0123="number 8, blue headband, not number 6"`; if the frame leaves the player at the wrong time, give the strike with `--strike 0123=5.7`.
-- Once a game is graded, `python3 stills.py <package>.json --out DIR --project "<project>"` saves photos of every moment in your grade, at the size of the original: five sharp frames around the key instant, numbered, with one sheet to pick from. Then `python3 stills.py crop DIR 01=4 03=2` crops the ones you picked to 16:9, 4:5 and 9:16, around the player that `follow.py` found or where you say with `--at 01=0.62,0.55`. The project must be open in Resolve and have a graded color group for the game; the pictures come from a temporary timeline that is taken out again, and no grade is changed. `--as-shot` instead of `--project` works without Resolve and leaves the colors of the file.
+- For a video you're about to export, once its game is graded, `python3 stills.py <package>.json --out DIR --project "<project>" --clip 0123,0145` saves photos of the plays in it, in your grade and at the size of the original (without `--clip`, of the whole package): five sharp frames around the key instant, numbered, with one sheet to pick from. Then `python3 stills.py crop DIR 01=4 03=2` crops the ones you picked to 16:9, 4:5 and 9:16, around the player that `follow.py` found or where you say with `--at 01=0.62,0.55`. The project must be open in Resolve and have a graded color group for the game; the pictures come from a temporary timeline that is taken out again, and no grade is changed. `--as-shot` instead of `--project` works without Resolve and leaves the colors of the file.
 - For a Smart Bin per player, play type and rating, turn on Resolve's automatic Smart Bins for Keywords once (Preferences > User > Editing). They can't be made by script.
 - On two real games the second look found all ten known goals and cut false ones from seven to two. Shots that go just wide still fool it, which is why goals need your yes. The strike marker was within about 0.2 s on seven of the ten goals.
 - The scan's questions changed, so pressing Start again on a game scanned earlier sends its clips again. `--no-tag` reopens it without sending anything.
@@ -121,7 +143,7 @@ git clone https://github.com/joshdiff/highlight-reel ~/Projects/highlight-reel
 ```
 Then run `/hr-config`. Plugin commands may appear namespaced (e.g. `/highlight-reel:hr-session`). Use one install method, not both.
 
-Then: `/hr-library` (add a client, brand, team, players, cameras) → `/hr-session`.
+Then: `/hr-library` (add a client, brand, team, players, cameras) → `/hr-game` or `/hr-session`.
 
 ## Status
 1.0. Each stage's `SKILL.md` ends with **Known gaps** (the roadmap).

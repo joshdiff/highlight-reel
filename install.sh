@@ -47,5 +47,5 @@ for d in "$HERE"/skills/*/; do
 done
 
 echo "== next"
-echo "  In Claude Code: /hr-library (clients, brands, players, teams, cameras), then /hr-session to plan a day"
+echo "  In Claude Code: /hr-library (clients, brands, players, teams, cameras), then /hr-game for one game you review yourself, or /hr-session to plan a day"
 [ $ok = 1 ] || echo "  (install the missing dependencies above first)"

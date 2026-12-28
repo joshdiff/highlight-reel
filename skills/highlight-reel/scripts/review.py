@@ -466,6 +466,12 @@ def handler(app, port, title):
     return H
 
 
+def folder(src):
+    """Where the review of a folder of clips is kept."""
+    src = os.path.abspath(src)
+    return os.path.join(hrstate.HOME, 'review', f'{hrstate.slug(os.path.basename(src))}-{hashlib.sha1(src.encode()).hexdigest()[:6]}')
+
+
 def main(a):
     if not a or a[0].startswith('-'):
         sys.exit(__doc__)
@@ -474,7 +480,7 @@ def main(a):
     rest = [x for x in rest if x not in ('--no-tag', '--no-open')]
     if '--port' in rest:
         i = rest.index('--port'); port = int(rest[i + 1]); del rest[i:i + 2]
-    out = os.path.join(hrstate.HOME, 'review', f'{hrstate.slug(os.path.basename(src))}-{hashlib.sha1(src.encode()).hexdigest()[:6]}')
+    out = folder(src)
     if not no_tag and not os.path.isdir(src):
         sys.exit(f'review: no folder at {src} (is the drive connected?)')
     if no_tag and not os.path.isdir(out):

@@ -7,6 +7,8 @@ description: Sports highlight reels for any videographer — soccer, basketball,
 
 $ARGUMENTS
 
+This is the automatic route: Claude picks, frames, grades and exports. When the person reviews the plays, grades and exports themselves, use **/hr-game** instead.
+
 `S=$(dirname "$(find -L ~/.claude/skills ~/.claude/plugins -name hrstate.py -path '*highlight-reel/scripts/*' 2>/dev/null | head -1)")` (this skill's `scripts/` folder). `python3 $S/hrstate.py` is the state tool; run it with no args for help.
 
 ## The model

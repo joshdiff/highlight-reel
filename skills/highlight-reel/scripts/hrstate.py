@@ -544,9 +544,9 @@ def main(a):
         kind, name = a[1], a[2]
         if kind in ('game', 'session'):
             reg = _read(REGISTRY, {}).get(kind + 's', {})
-            hit = name if os.path.isdir(name) else next((v for k, v in reg.items() if name.lower() in k.lower()), None)
+            hit = name if os.path.isdir(name) else next((v for k, v in reg.items() if name.lower() in k.lower() and os.path.isdir(v)), None)
             if not hit:
-                sys.exit(f'no {kind} matching {name!r}; known: {list(reg)}')
+                sys.exit(f'no {kind} matching {name!r}; known: {[k for k, v in reg.items() if os.path.isdir(v)]}')
             _set_current(**{kind: hit}, **({'target': None, 'deliv': None} if kind == 'game' else {}))
             print(hit)
         elif kind == 'target':

@@ -74,7 +74,7 @@ async function trimmed(id, src) {
 
 async function draw() {
   await Promise.all(['800 50px Card', '500 50px Card', '50px Play'].map(f => document.fonts.load(f)));
-  const words = document.getElementById('words'), room = card.tall ? (card.photo ? 820 : 860) : card.photo ? 940 : 1560;
+  const words = document.getElementById('words'), room = card.tall ? 820 : card.photo ? 940 : 1560;
   const add = (cls, ...parts) => {                          // one line, made smaller if it is too long
     const e = document.createElement('div'); e.className = cls; e.append(...parts); words.append(e);
     const size = parseFloat(getComputedStyle(e).fontSize);

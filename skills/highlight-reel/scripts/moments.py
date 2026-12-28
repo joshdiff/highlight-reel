@@ -54,7 +54,7 @@ def from_review(rv, game):
         with_goal = next((g for g in goals if g is not p and g['team'] == p['team'] and review.near(p, g, 1)), None)
         if with_goal and p['action'] in ('assist', 'shot', 'celebration'):
             continue                             # it is part of that goal, and its maker is named there
-        if p['action'] == 'assist' and not sure(p)[0] and any(g['team'] == p['team'] and review.near(p, g, 1) for g in no_goal):
+        if p['action'] == 'assist' and not sure(p)[0] and any(g['team'] == p['team'] and g['start'] >= p['start'] and review.near(p, g, 5) for g in no_goal):
             continue                             # a pass before something that wasn't a goal is no assist
         ours = p['team'] == 'ours'; people = []
 

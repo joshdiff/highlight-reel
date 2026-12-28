@@ -22,6 +22,7 @@ import timeline_export as te
 CACHE = os.path.join(hrstate.LIB, 'framing')
 BATCH = 20
 BACK_S = 0.8                                     # the swing from the net back to the scorer takes at least this
+EARLY = 0.45                                     # before the strike: at most this much of the picture a second, by setting off sooner
 PAN = 0.3                                        # and goes no faster than this much of the picture a second
 TOKENS = {'medium': 1200, 'high': 2200}          # measured per picture, answer included
 AFTER_S = 0.5                                    # hold on the net
@@ -106,6 +107,27 @@ def back(x, seen, a, b, half):
     return out, land
 
 
+def ahead(look, key):
+    """The path up to the strike, slowed down from its end: the frame sets off early enough to be on the player when it counts."""
+    before = [k for k in look if key is None or k[0] <= key + 0.05]
+    if len(before) < 2:
+        return look
+    out = [before[-1]]
+    for (t, x), (t2, _) in zip(before[-2::-1], before[:0:-1]):
+        n = max(1, round((t2 - t) / 0.1)); last = out[-1][1]; far = EARLY * (t2 - t); to = min(max(x, last - far), last + far)
+        out += [(t2 - (t2 - t) * i / n, last + (to - last) * i / n) for i in range(1, n + 1)]
+    return out[::-1] + look[len(before):]
+
+
+def between(ball, beats):
+    """Where the ball was while nobody saw it in flight: on a straight line between the points on either side."""
+    ts = sorted(ball); out = dict(ball)
+    for a, b in zip(ts, ts[1:]):
+        if b - a > 0.11 and any(k['key'] - 0.1 <= a and b <= landed(k) + AFTER_S for k in beats):
+            n = round((b - a) / 0.05); out.update({round(a + (b - a) * i / n, 3): ball[a] + (ball[b] - ball[a]) * i / n for i in range(1, n)})
+    return out
+
+
 def landed(b):
     """When the ball is in the net or the play is over; a guess when nobody saw it."""
     return b['net'] or b['key'] + (1.5 if b['type'] in ('goal', 'shot', 'pass', 'cross') else 0.3)
@@ -117,7 +139,8 @@ def aim(r, track, half):
     ball = clean(track, lambda x: x['ball'] and x['ball'][0]); mid = clean(track, lambda x: x['player'] and (x['player'][0] + x['player'][2]) / 2, 0.15, 0.6)
     box = {x['t']: x['player'] for x in track if x['player'] and x['t'] in mid}; out = []
     beats = sorted((b for b in r['beats'] if b['key'] is not None), key=lambda b: b['key']); shots = []
-    for x in track:
+    ball = between(ball, beats)
+    for x in sorted(track + [{'t': t} for t in ball if t not in {x['t'] for x in track}], key=lambda x: x['t']):
         t = x['t']; b, p = ball.get(t), mid.get(t); shot = next((k for k in reversed(beats) if t > k['key'] + 0.05), None)
         until = shot and landed(shot) + AFTER_S
         if shot and t <= until:
@@ -139,7 +162,7 @@ def aim(r, track, half):
         if v is not None:
             out.append((t, min(1.0, max(0.0, v))))
     shots += [(k['key'], landed(k) + AFTER_S, landed(k) + AFTER_S) for k in beats if k['key'] not in [x[0] for x in shots]]    # cut, or followed by the next one, before it was over
-    return out, sorted(shots)
+    return ahead(out, beats[0]['key'] if beats else None), sorted(shots)
 
 
 def frame(r, track):

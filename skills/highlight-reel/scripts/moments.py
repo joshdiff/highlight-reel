@@ -12,7 +12,7 @@ Library: $HR_HOME/library/moments/<game>.json, on this computer only. Packages w
 <name> vertical.fcpxml (originals trimmed in the timeline, never copied) and <name>.json, which resolve_put.py reads.
 
 One moment: type, result, team, people [{role, number, name}], start / key / end, rating 1-5, evidence,
-player_sure (settled, maybe), checked (a person confirmed it), parts (a goal can span two clips)."""
+player_sure (settled, maybe), checked (a person confirmed it), turned_down (a person denied it: in no package but pick), parts (a goal can span two clips)."""
 import json, os, re, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import closer, goals_timeline, hrstate, review, setup
@@ -84,6 +84,7 @@ def from_review(rv, game):
                     'rating': 5 if p['decision'] == 'must' else p.get('quality') or USUAL.get(p['action'], 3),
                     'player_sure': {'player': 'settled', 'maybe': 'maybe'}.get(p['who'], '') if s.get('kind') == 'player' else '',
                     'player': mine if s.get('kind') == 'player' and p['who'] in ('player', 'maybe') else '',
+                    'turned_down': p['decision'] in ('denied', 'not_player') and p['tag'] != 'right',
                     'checked': p['tag'] == 'right' or p['decision'] in review.IN_REEL,
                     'evidence': p['evidence'], 'parts': parts})
     return sorted(out, key=lambda m: (m['recorded'] or 0, m['clip'], m['start']))
@@ -135,7 +136,7 @@ length = lambda m: sum(x['end'] - x['start'] for x in m['parts'])
 
 def choose(kind, found, seconds=None):
     """The moments of a package in running order. A goal needs a person's yes first, because a false one spoils the video. Over the limit, the lowest rated go first; goals never do."""
-    k = PACKAGES[kind]; picked = [m for m in found if k['take'](m) and (kind == 'pick' or m['type'] not in STORY and (m['checked'] or m['type'] != 'goal'))]; limit = seconds or k['seconds']
+    k = PACKAGES[kind]; picked = [m for m in found if k['take'](m) and (kind == 'pick' or not m.get('turned_down') and m['type'] not in STORY and (m['checked'] or m['type'] != 'goal'))]; limit = seconds or k['seconds']
     if limit:
         total = sum(map(length, picked))
         for m in sorted((m for m in picked if m['type'] != 'goal'), key=lambda m: (m['type'] in KEY, m['rating'], m['checked'])):
@@ -156,7 +157,7 @@ def label(m):
 
 
 def note(m):
-    return ' · '.join(x for x in (m['game'], m['result'], f"{m['rating']}/5", 'checked' if m['checked'] else 'not checked yet',
+    return ' · '.join(x for x in (m['game'], m['result'], f"{m['rating']}/5", 'checked' if m['checked'] else 'you turned it down' if m.get('turned_down') else 'not checked yet',
                                   'player not certain' if m['player_sure'] == 'maybe' and not m['checked'] else '', m['evidence']) if x)
 
 
@@ -175,7 +176,7 @@ def pieces(picked):
     return out
 
 
-def package(kind, picked, name, out):
+def package(kind, picked, name, out, player=None):
     rows = pieces(picked); gone = sorted({r['path'] for r in rows if not os.path.exists(r['path'])})
     if gone:
         sys.exit('moments: these originals are missing (is the drive connected?):\n  ' + '\n  '.join(gone))
@@ -183,11 +184,19 @@ def package(kind, picked, name, out):
     for shape, asp in goals_timeline.SHAPES.items():
         if shape == 'vertical' and kind in ('pick', 'recruiting'):       # coaches and choosing both want the whole width
             continue
-        xml, total = goals_timeline.build(rows, f'{name} {shape}', asp); f = os.path.join(out, f'{name} {shape}.fcpxml')
-        open(f, 'w', encoding='utf-8').write(xml); files[f'{name} {shape}'] = f
+        title = f'{name} - {shape.capitalize()}'; xml, total = goals_timeline.build(rows, title, asp); f = os.path.join(out, f'{title}.fcpxml')
+        open(f, 'w', encoding='utf-8').write(xml); files[title] = f
     used = {r['path'] for r in rows}; also = [m for m in find(ours=False) if any(x['path'] in used for x in m['parts'])]
-    f = os.path.join(out, f'{name}.json'); hrstate._write(f, {'name': name, 'kind': kind, 'timelines': files, 'moments': picked, 'rows': rows, 'on_clips': also})
+    f = os.path.join(out, f'{name}.json'); hrstate._write(f, {'name': name, 'kind': kind, 'timelines': files, 'player': player, 'moments': picked, 'rows': rows, 'on_clips': also})
     return f, total
+
+
+def title(kind, picked, player):
+    """'2026-12-13 Scorpions - Postgame', '2026-12-12 Weekend - Highlights', '2026-27 Season - #22 Recruiting'. The shape is added at the end."""
+    games = sorted({m['game'] for m in picked}); first = games[0][:10]; year = int(first[:4]) - (first[5:7] < '08')      # a season starts in August
+    when = f'{year}-{(year + 1) % 100:02d} Season' if kind in ('season', 'recruiting') else re.sub(r'^(\S+) vs\.? ', r'\1 ', games[0]) if len(games) == 1 else f'{first} Weekend' if kind == 'weekend' else first
+    what = {'postgame': 'Postgame', 'recruiting': 'Recruiting', 'pick': 'All moments'}.get(kind, 'Highlights')
+    return f"{when} - {('#' if player.isdigit() else '') + player + ' ' if player else ''}{what}"
 
 
 def main(a):
@@ -215,8 +224,8 @@ def main(a):
     picked = choose(kind, found, float(opt('--seconds')) if opt('--seconds') else None)
     if not picked:
         sys.exit('moments: nothing in the library fits')
-    name = opt('--name') or ' '.join(x for x in (picked[0]['game'] if len({m['game'] for m in picked}) == 1 else '', f'#{player}' if player else '', kind) if x)
-    f, total = package(kind, picked, name.replace('/', '-'), opt('--out') or os.path.join(hrstate.HOME, 'packages'))
+    name = opt('--name') or title(kind, picked, player)
+    f, total = package(kind, picked, name.replace('/', '-'), opt('--out') or os.path.join(hrstate.HOME, 'packages'), player)
     print(f'{len(picked)} of {len(found)} moments, {total:.0f} s → {f}')
     waiting = [m for m in found if m['type'] == 'goal' and not m['checked']] if kind != 'pick' else []
     if waiting:

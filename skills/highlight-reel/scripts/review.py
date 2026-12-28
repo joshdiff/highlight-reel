@@ -137,8 +137,14 @@ class Review:
         """The same goal can be listed twice, and the person may have answered the entry that wasn't checked."""
         if p['action'] != 'goal':
             return None
-        a, b = p['found']; hits = [x for x in second.values() if x['clip'] == p['clip'] and min(b, x['stamp'][2]) - max(a, x['stamp'][1])
-                                   > 0.5 * min(b - a, x['stamp'][2] - x['stamp'][1])]
+        a, b = p['found']; hits = []
+        for x in second.values():
+            if x['clip'] != p['clip']:
+                continue
+            strike = x['contact'] if x['contact'] is not None else x['in_net']
+            if min(b, x['stamp'][2]) - max(a, x['stamp'][1]) > 0.5 * min(b - a, x['stamp'][2] - x['stamp'][1]) or (
+                    x['outcome'] == 'goal' and strike is not None and p['start'] <= strike <= p['end']):       # inside the person's cut
+                hits.append(x)
         return max(hits, key=lambda x: x['outcome'] == 'goal', default=None)
 
     def _answered(self, p, x, tags):

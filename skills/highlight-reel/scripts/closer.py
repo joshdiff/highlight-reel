@@ -5,7 +5,7 @@ calls near misses goals and mixes up who passed and who scored. This asks one na
 where did the ball end up, who struck it, who passed? It isn't told what the first pass said, so it can't just agree.
 Then it cuts full-size pictures of those players out of the ORIGINAL file and asks only for the shirt number.
 
-Usage: python3 closer.py REEL_DIR [--fps 12] [--model gemini-3.8-flash] [--jobs 6] [--redo] [--dry]
+Usage: python3 closer.py REEL_DIR [--fps 12] [--model gemini-3.8-flash] [--jobs 6] [--only 3568,3669] [--redo] [--dry]
        python3 closer.py REEL_DIR --score      how often each pass agreed with your own answers; sends nothing
   REEL_DIR   the reel's folder in $HR_HOME/review/<game>/reels/ (review.py)
   --dry      list what would be checked and the estimated tokens; send nothing
@@ -57,6 +57,8 @@ def question(s, dur):
         ask.append('There is no described player: answer "unsure" where asked about one and leave player_does empty.')
     ask.append('Follow the ball frame by frame. Most shots do not go in. Call it a goal only if you see the ball inside the net, or the shooting side '
                'celebrates or the game restarts from the centre. A net that moves is not proof: the ball can hit it from outside. '
+               'Watch the ball as it crosses the line of the nearest post: in front of the post and then inside the net is a goal, behind the post is wide, '
+               'even if you then see the ball through the netting. '
                'The one who passes and the one who shoots are different people: work out each separately. '
                'Give times in seconds from the start of this video, to a tenth, and leave out any you cannot see.')
     return '\n\n'.join(ask)
@@ -158,7 +160,7 @@ def score(rv):
 def main():
     ap = argparse.ArgumentParser(usage=__doc__.split('Usage: ')[1])
     ap.add_argument('reel'); ap.add_argument('--fps', type=float, default=12); ap.add_argument('--model', default='gemini-3.8-flash')
-    ap.add_argument('--jobs', type=int, default=6)
+    ap.add_argument('--jobs', type=int, default=6); ap.add_argument('--only', default='')
     for flag in ('--redo', '--dry', '--score'):
         ap.add_argument(flag, action='store_true')
     o = ap.parse_args(); o.detail = 'high'; o.key = os.environ.get('GEMINI_API_KEY', '')
@@ -174,7 +176,8 @@ def main():
     f = os.path.join(o.reel, 'closer.json'); done = hrstate._read(f, {})
     setting = hashlib.sha1(json.dumps([question(s, 0), SCHEMA, NUMBERS, o.model, o.fps]).encode()).hexdigest()[:12]
     stamp = lambda p: [setting, *p['found']]
-    every = candidates(rv.plays()); todo = [p for p in every if o.redo or done.get(p['id'], {}).get('stamp') != stamp(p)]
+    only = [c for c in o.only.split(',') if c]; every = [p for p in candidates(rv.plays()) if not only or any(c in p['clip'] for c in only)]
+    todo = [p for p in every if o.redo or done.get(p['id'], {}).get('stamp') != stamp(p)]
     seconds = sum(b - a for a, b in map(window, todo)); estimate = seconds * (o.fps * 280 + 32) + len(todo) * 6 * 1120
     print(f'{len(todo)} plays to check ({len(every) - len(todo)} done), {seconds:.0f} s of video, about {estimate / 1e6:.2f} million tokens')
     if o.dry:

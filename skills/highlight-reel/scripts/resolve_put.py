@@ -10,8 +10,8 @@ Every moment therefore gets a subclip of its own, named after the play, with its
 Automatic Smart Bins > Keywords on, Resolve makes a bin per keyword by itself (the scripting API can't make Smart Bins).
 The source clips get duration markers over the same moments, and a red one on the key instant (the shot, the save) for speed ramps and stills.
 Flags are left to the person. Timelines are cut from the full originals, not from the subclips, so every edge can be pulled out.
-Bins: one per game, with FOOTAGE, MOMENTS and _SEQUENCES in it, so one project can hold a season; packages over several games and recruiting
-tapes go in _PACKAGES. Smart Bins only search the open project, so a player's season needs its games in one project.
+Bins: 01 GAMES has one per game, with FOOTAGE, MOMENTS and _SEQUENCES in it, so one project can hold a season. Packages over several games
+and recruiting tapes go in 02 PACKAGES. Smart Bins only search the open project, so a player's season needs its games in one project.
 Safe to repeat, and to add a game to a project that has others: a clip already in the project is used where it is, only what was made here is
 updated, a person's markers, keywords, colours and timelines are left alone, and a timeline name already taken gets " v2".
 Needs Resolve Studio with Preferences > System > General > External scripting set to Local."""
@@ -72,7 +72,7 @@ def wanted(d, info=te.media_info):
             put(x['start'], COLOUR.get(m['type'], 'Blue'), moments.label(m) + (' +' if i else ''), moments.note(m), max(1, round((x['end'] - x['start']) * fps)), OURS + m['id'])
             if m['key'] is not None and x['clip'] == m['clip'] and x['start'] < m['key'] <= x['end']:
                 put(m['key'], 'Red', f"{m['type'].capitalize()}: key instant", '', 1, OURS + m['id'] + '#key')
-            words = [m['type'].capitalize(), m['game'], f"{m['rating']} stars", 'Checked' if m['checked'] else 'To check',
+            words = [m['type'].capitalize(), m['game'], f"{m['rating']} stars", 'Checked' if m['checked'] else 'Turned down' if m.get('turned_down') else 'To check',
                      *(f"#{p['number']}" for p in m['people'] if p['number'] and m['team'] == 'ours'), *(p['name'] for p in m['people'] if p['name']),
                      *(['Opponents'] if m['team'] == 'opponents' else [])]
             last = max(0, int(float(info(x['path'])['duration']) * fps) - 1)
@@ -120,6 +120,8 @@ def subclip(storage, path, x, have):
 def timeline(p, pool, name, rows, items, asp):
     """One timeline from the full source clips already in the project → (timeline, what Resolve refused). Built through the API, not
     from the FCPXML: an import adds every source clip again, follows the project's shape and drops the markers."""
+    if not p.GetTimelineCount():                 # Resolve only takes 29.97 on a project that has no timeline yet
+        p.SetSetting('timelineFrameRate', '29.97')
     W, H = te.OUT_SIZES[asp]; t = pool.CreateEmptyTimeline(name); bad = []
     if not t:
         return None, [f'{name}: timeline not created']
@@ -128,6 +130,8 @@ def timeline(p, pool, name, rows, items, asp):
         t.SetSetting(k, v)
     if (str(t.GetSetting('timelineResolutionWidth')), str(t.GetSetting('timelineResolutionHeight'))) != (str(W), str(H)):
         bad.append(f'{name}: size is not {W}x{H}')
+    if not str(t.GetSetting('timelineFrameRate')).startswith('29.97'):
+        bad.append(f"{name}: runs at {t.GetSetting('timelineFrameRate')} fps, not 29.97. The project was started at another rate: use a new one")
     for r in rows:
         m = te.media_info(r['path']); fps = float(m['fps']); a = round(r['start'] * fps)
         made = pool.AppendToTimeline([{'mediaPoolItem': items[r['path']], 'startFrame': a, 'endFrame': max(a, round(r['end'] * fps) - 1)}])
@@ -158,7 +162,7 @@ def put(resolve, d, project):
         for x in m['parts']:
             games.setdefault(m['game'], set()).add(x['path'])
     for game, paths in sorted(games.items()):
-        home = folder(pool, game, root); missing = sorted(f for f in paths if f not in known)
+        home = folder(pool, game, folder(pool, '01 GAMES', root)); missing = sorted(f for f in paths if f not in known)
         if missing:
             pool.SetCurrentFolder(folder(pool, 'FOOTAGE', home))
             for i in pool.ImportMedia(missing) or []:
@@ -171,14 +175,20 @@ def put(resolve, d, project):
             for x in want[f]['subclips']:
                 bad += [f'{os.path.basename(f)}: {y}' for y in subclip(resolve.GetMediaStorage(), f, x, subs)]
     taken = {p.GetTimelineByIndex(i + 1).GetName() for i in range(p.GetTimelineCount())}; made = []
-    pool.SetCurrentFolder(folder(pool, '_SEQUENCES', folder(pool, next(iter(games)), root)) if len(games) == 1 and d['kind'] != 'recruiting'
-                          else folder(pool, '_PACKAGES', root))
+    if len(games) == 1 and d['kind'] not in ('recruiting', 'season'):
+        bin_ = folder(pool, '_SEQUENCES', folder(pool, next(iter(games)), folder(pool, '01 GAMES', root)))
+    else:
+        bin_ = folder(pool, {'recruiting': 'Recruiting', 'season': 'Season'}.get(d['kind'], 'Weekend'), folder(pool, '02 PACKAGES', root))
+        if d['kind'] == 'recruiting':
+            who = next((x for m in d['moments'] for x in m['people'] if x['number'] == d['player'] or d['player'].casefold() in x['name'].casefold()), {'number': d['player'], 'name': ''})
+            bin_ = folder(pool, f"#{who['number']} {who['name']}".strip(), bin_)
+    pool.SetCurrentFolder(bin_)
     rows = [r for r in d['rows'] if r['path'] in known]
     for name in d['timelines']:
         free, n = name, 2
         while free in taken:
             free = f'{name} v{n}'; n += 1
-        t, refused = timeline(p, pool, free, rows, known, SHAPES[name.rsplit(' ', 1)[-1]]); bad += refused
+        t, refused = timeline(p, pool, free, rows, known, SHAPES[name.rsplit(' ', 1)[-1].lower()]); bad += refused
         if t:
             made.append(free); taken.add(free)
     pool.SetCurrentFolder(was)

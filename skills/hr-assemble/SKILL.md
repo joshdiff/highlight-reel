@@ -39,13 +39,13 @@ Mixed sources: 59.94/29.97 conform cleanly; 24/25 fps clips judder on 29.97, so 
 Steps 2-5 and 7 also apply to the two files from `goals_timeline.py` (add `--parts` / `--framing` when used). Put no dissolve before a piece whose marker ends in " +": it continues the same goal.
 
 **Vertical framing** (`--framing`; never assume the action is centred). In this order:
-1. The player making the play is in frame, and so is the ball as it is shot.
+1. The player making the play is in frame, and so is the ball as it is shot. The scorer's WHOLE body (feet and arms too) is inside, with about 6% of the width to spare, from half a second before contact until the foot has gone through the ball.
 2. Stay with the ball until it is seen in the net, plus about half a second.
 3. Go back to the scorer and hold about 2 seconds: a brief celebration, then the next goal.
 
 Start a goal only where the camera has found the play, even if that cuts part of the build-up.
 
-Pick the points from frames of the small copies: one per second, five per second from the last pass to the net. Use as few as pass (aim for 12 or fewer per goal), because the person adjusts these keyframes by hand. Check test crops at the last pass, the shot, the ball in the net and the scorer afterwards. List every moment where player and ball can't both fit.
+Pick the points from frames of the small copies: one per second, five per second from the last pass to the net. Use as few as pass (aim for 12 or fewer per goal), because the person adjusts these keyframes by hand. Look at EVERY frame from half a second before contact until the ball is in the net: frames a second apart miss a scorer cut off at the edge. Also check test crops at the last pass, the shot, the ball in the net and the scorer afterwards. List every moment where player and ball can't both fit.
 
 **Softer screams near the camera:** `python3 $S/soften.py <the goals' original clips> --out <reel folder>/sound` writes a full-length `_soft.wav` per clip and lists each scream it lowered. On both timelines, put each WAV on audio track 2 ("Softened") at the same source range and position as its clip, link it to that clip, and disable audio track 1 ("Original"). Switching the two tracks brings the original back. Compare the levels before and after around each goal and celebration, and list what was treated and what still stands out ("still stands out" = it overlaps too much to separate). A person has to judge it by ear.
 

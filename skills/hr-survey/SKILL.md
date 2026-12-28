@@ -14,7 +14,10 @@ $ARGUMENTS
 ## Steps
 1. **Frames.** `python3 $S/survey.py` (run in the background; ~3–5 min per 100 4K clips/segments). For every usable clip, sampled within the segment's own time range:
    - 5 frames at 10/25/50/75/90% → `frames/` (1280w) and `frames_4k/` (full res);
-   - 2 fps thumbnails → `src2fps/`.
+   - 2 fps thumbnails → `src2fps/`;
+   - one 1920w frame per second → `view/` (named by milliseconds after the segment's start), which `subject.py` reads in hr-find instead of decoding the clip again.
+
+   When the camera stores a keyframe at least every 0.5 s, only keyframes are decoded and the 5 stills snap to the keyframe just before their mark; `frames/<clip>/times.json` holds their true times.
 
    It skips `export`-type clips and clips already surveyed. `--only CLIP…` redoes specific clips.
 2. **Calibrate shirt colours: each team that has a target, once per encoding present** (`hrstate.py get media.encodings`). The same shirt sits in a different HSV range on Log, Rec.709 and HLG footage.

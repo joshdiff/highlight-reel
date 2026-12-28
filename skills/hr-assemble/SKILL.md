@@ -35,6 +35,38 @@ Measured on Resolve Studio 21.1 (synthetic 4K test pattern vs vcam's ffmpeg rend
 
 Mixed sources: 59.94/29.97 conform cleanly; 24/25 fps clips judder on 29.97, so prefer another angle or accept it and note it in `flags`.
 
+## Goals video of a reviewed game
+Steps 2-5 and 7 also apply to the two files from `goals_timeline.py` (add `--parts` / `--framing` when used). Put no dissolve before a piece whose marker ends in " +": it continues the same goal.
+
+**Vertical framing** (`--framing`; never assume the action is centred). In this order:
+1. The player making the play is in frame, and so is the ball as it is shot. The scorer's WHOLE body (feet and arms too) is inside, with about 6% of the width to spare, from half a second before contact until the foot has gone through the ball.
+2. Stay with the ball until it is seen in the net, plus about half a second.
+3. Go back to the scorer and hold about 2 seconds: a brief celebration, then the next goal.
+
+Start a goal only where the camera has found the play, even if that cuts part of the build-up.
+
+Pick the points from frames of the small copies: one per second, five per second from the last pass to the net. Use as few as pass (aim for 12 or fewer per goal), because the person adjusts these keyframes by hand. Look at EVERY frame from half a second before contact until the ball is in the net: frames a second apart miss a scorer cut off at the edge. Also check test crops at the last pass, the shot, the ball in the net and the scorer afterwards. List every moment where player and ball can't both fit.
+
+**Softer screams near the camera:** `python3 $S/soften.py <the goals' original clips> --out <reel folder>/sound` writes a full-length `_soft.wav` per clip and lists each scream it lowered. On both timelines, put each WAV on audio track 2 ("Softened") at the same source range and position as its clip, link it to that clip, and disable audio track 1 ("Original"). Switching the two tracks brings the original back. Compare the levels before and after around each goal and celebration, and list what was treated and what still stands out ("still stands out" = it overlaps too much to separate). A person has to judge it by ear.
+
+**Check the shape last, on both timelines.** A timeline without its own settings follows the project, so building the vertical can turn the wide one vertical. Give each timeline `useCustomSettings=1` and its own size before building the other. As the very last step, after every other change, read back both sizes AND export a real frame of every goal from both: the wide must be 1920x1080 and the vertical 1080x1920, each filled, with no bars. An earlier check doesn't count once the project has been touched again.
+
+**The person's own grade.** The project is colour managed (hr-project step 2), so a saved grade that brings its own colour space transforms converts twice and comes out far too bright. Its first (camera to working space) and last (working space to Rec.709) nodes must be off; nodes between them keep working if they expect DaVinci Wide Gamut/Intermediate. A film-look LUT placed after the last transform needs that transform: then set the project AND both timelines to plain DaVinci YRGB instead, and solve exposure again. Never edit the person's nodes without a yes. When their grade is done on one shape, put the other shape's clips in the same colour group, copy clip-level nodes, and compare frames.
+
+**Start on the play, with a cover instead of an intro.** Videos open straight on the first shot. Each video gets one cover picture in two shapes, 1280x720 for the YouTube thumbnail and 1080x1920 for the Instagram cover: a real frame of the play or the celebration, the player's number, the kind of play and both logos. Pick the sharpest frame from the original clip. Ordinary sharpening and a softer background are fine; never use AI upscaling or change a face. On the vertical one keep everything that matters between y=240 and y=1680, which is what the profile grid shows. Show both covers and get a yes before exporting the videos.
+- Draw it: `python3 $S/cover.py --picture <still.png> --wide <left,top,width> --vertical <left,top,width> --ours <club> --theirs <club> --play Goal --name "<full name>" --number <n> --date <YYYY-MM-DD> --out <reel folder>/cover`. For a team video use `--team "<club>" --group <age group>` in place of the name and number, and `--play` for the kind of post (Goals, Big saves), so a game's posts look like a set. LOOK at every cover, also at about 300 pixels wide.
+- Add `--score 7-0` (ours first, marked FINAL) only when the person has given the score. Without it the cover says VS.
+- If sunlit faces or white shirts are blown out, recover them from the original clip on a temporary timeline first; sharpening can't bring them back. Prefer a moment where no other child's face dominates.
+
+**Opening card, only when the person asks for an intro.** It shows both teams' logos, the player's number and full name (left out on a team video), the kind of play and the date. Never add a score unless the person gives it. Take the names and date from the game's setup.
+- Logos: `~/.hr_work/library/logos/<club>/logo.png` (or `.svg`, clear background), with a note of where each came from. Look there before searching a new opponent's own site. Don't recolour or redraw one.
+- Draw it: `python3 $S/intro.py --ours <club> --theirs <club> --play Goal --name "<full name>" --number <n> --date <YYYY-MM-DD> --out <reel folder>/intro`. Leave out `--name` and `--number` for a team video. LOOK at both pictures before using them.
+- The card has no photo unless the person asks for one. With the player's photo beside the title: add `--photo <cutout.png>`. Use a sharp photo the person supplied, from about the hips up, with the background cut out on this computer (on a Mac, the built-in Vision framework does it) and nothing retouched. Keep the photo and cut-out in `~/.hr_work/library/players/<player>/`, never in the repo or an online service. Check the hair edges.
+- Add it to a COPY of the timeline, never the person's own. The first shot starts when the card's hold ends (`--hold`: 2 seconds for YouTube, 1 for Instagram, where people scroll fast), picture and sound together. The card's `.mov` goes on a video track above, from the very start; its last 0.4 seconds fade to clear over the first shot. Set the card's input colour space to Rec.709 Gamma 2.4 and give it no grade.
+- Check a test export: the card's blue and white match the `.png`, the shots after the card match the timeline without it frame for frame, sound is in step, and the shape is right.
+
+**Leave one wide and one vertical timeline**, named `<title> wide` and `<title> vertical`, and open the project on the wide one. Before the first import, list the timelines that are already there. Note the ID of every one this run creates, including the `_archived` copies the tools make. When both final timelines pass step 7, delete this run's other timelines by ID. Never delete one that was there before, or one the person has opened to work on or changed: list it instead. In a later run, use " v2" and leave the older pair alone.
+
 ## Done when
 For every aspect: all items linked to the original files, no gaps, order teaser → freeze → middle → finale, keyframed framing matching the direct check, a dissolve on every play-to-play cut, length within the target, resolution and fps read back correctly.
 

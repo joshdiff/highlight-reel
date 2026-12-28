@@ -24,6 +24,7 @@ CLI (python3 cameras.py ...):
   encodings             known encodings and their Resolve input colour space
 """
 import json, os, re, subprocess, sys
+from datetime import datetime
 from collections import Counter, defaultdict
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import hrstate
@@ -61,6 +62,13 @@ def _rate(r):
         return 0.0
 
 
+def _when(t):
+    try:
+        return datetime.fromisoformat(t.replace('Z', '+00:00')).timestamp()
+    except ValueError:
+        return None
+
+
 def signature(path):
     """Everything we can learn from metadata alone."""
     o = json.loads(subprocess.run(
@@ -86,6 +94,7 @@ def signature(path):
         'fps': round(avg or r, 3), 'vfr': bool(r and avg and abs(r - avg) > 0.05),
         'range': v.get('color_range', ''), 'transfer': v.get('color_transfer', ''),
         'primaries': v.get('color_primaries', ''), 'duration': float(o.get('format', {}).get('duration', 0) or 0),
+        'recorded': _when(ft.get('creation_time', '')),       # start of recording, seconds since 1970; None if not stored
     }
 
 

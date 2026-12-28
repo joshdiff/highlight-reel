@@ -23,7 +23,7 @@ $ARGUMENTS
 
 ## 1. (player) Identify — crop sheets, then confirm densely
 1. `python3 $S/crops.py --team <side>` → `sheets/<side>/crops_NN.jpg` + `crops_meta.json`. Read every sheet next to the refsheet.
-   Then `python3 $S/subject.py --team <side>` (~1 min per 100 clips; 4 parallel jobs) → `sheets/subject/subj_NN.jpg` + `subj_meta.json`: the player the camera operator is following, once per second, for every clip. Read all of them too. They show a whole possession, so on-ball moments, look cues and the back number turn up where the 5 crop samples caught nothing (in testing they surfaced 3 of a reel's 7 plays that the crop sheets missed). Their `subj_meta.json` boxes work as `ref` boxes.
+   Then `python3 $S/subject.py --team <side>` (seconds: it reads the survey's `view/` frames) → `sheets/subject/subj_NN.jpg` + `subj_meta.json`: the player the camera operator is following, once per second, for every clip. Read all of them too. They show a whole possession, so on-ball moments, look cues and the back number turn up where the 5 crop samples caught nothing (in testing they surfaced 3 of a reel's 7 plays that the crop sheets missed). Their `subj_meta.json` boxes work as `ref` boxes.
 2. Check cues in the order the brief ranks them (e.g. "hair 90%, number 40%" means look at hair first). Mark each clip:
    - **CONFIRMED:** the number legible on the right shirt, OR two independent strong cues that match the refs.
    - **CANDIDATE:** one cue matches.

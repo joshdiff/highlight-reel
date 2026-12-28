@@ -38,6 +38,25 @@ Player profiles get smarter with every game: reference photos, which identifying
 | `/hr-select`, `/hr-direct`, `/hr-finish`, `/hr-export` | Deliverable stages (ffmpeg path) |
 | `/hr-project`, `/hr-assemble`, `/hr-grade`, `/hr-title` | Deliverable stages (Resolve path) |
 
+## Live clip review (experimental)
+A page that opens in your browser, asks what to look for, and then shows only the plays a model found, for you to approve or deny while the rest are still processing. The reel builds up along the bottom.
+```
+cd skills/highlight-reel/scripts
+GEMINI_API_KEY=… python3 review.py CLIPS_DIR            # asks: one player or the team, uniform, which plays
+python3 review.py CLIPS_DIR --tagger none               # only prepare the small copies; nothing can be judged yet
+```
+- The first screen uses your saved players and teams (`~/.hr_work/library/`) and saves changes there. Uniform colours are asked per game. The model gets the number, uniform and look, not the name.
+- The same pass can tag every good play in the game, by both teams, with play type and shirt number ("Whole game" tab, and `plays.csv` when you finish). Numbers the model can't read stay empty for you to fill in, and "possibly" your player is kept apart from a sure match.
+- Each reel (a player, the team, only goals…) keeps its own choices, so one game can feed several.
+- The page is served from your computer only and plays small copies kept in `~/.hr_work/review/`, so it works with the footage drive unplugged once they are made (`--no-tag` reopens a review). Delete a folder there when you're done with it.
+- Goals come first, then your keeper's saves. A goal the model gives to the opponent right by your own shot is shown too, marked "Check the team". Everything else is saved but doesn't need review.
+- Every goal runs from the assist to about 2 seconds of celebration. If the camera stopped in between, the clip recorded just before or after is joined. A goal with no assist or celebration in view says so, so you can check it.
+- `python3 goals_timeline.py ~/.hr_work/review/<game>/reels/<reel> --name "…"` turns the approved goals into a wide and a vertical draft timeline (FCPXML) that use the original files. The vertical one starts as a centred crop.
+- `python3 soften.py CLIP... --out DIR` writes a copy of each clip's sound with loud screams near the camera lowered. The crowd, whistles and kicks stay, and the originals are not changed.
+- Choices are saved on every click and survive tagging again.
+- "Finish review" writes `picks.json`: the full original clips with suggested trims, in order, plus all approved goals. Only the goals go to Resolve so far.
+- With Gemini, the small copies are sent to Google with their sound. `tag.py` is the tagging step on its own; another model is one more function in its `TAGGERS`. It has only been tested against a stand-in server.
+
 ## Player profiles that learn
 Each processed game adds to a player's profile:
 - **Reference photos:** confirmed sightings, per kit. The next game's identification compares against them.

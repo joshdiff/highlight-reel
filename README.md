@@ -72,7 +72,7 @@ python3 resolve_put.py ~/.hr_work/packages/<name>.json --project "<the open Reso
 - Each game gets its own bin (`FOOTAGE`, `MOMENTS`, `_SEQUENCES`), and packages over several games go in `_PACKAGES`, so one project can hold a team's season. Smart Bins only search the open project.
 - A goal goes into a package only after you confirmed it on the review page. "Assist by" there says who made the last pass.
 - For a Smart Bin per player, play type and rating, turn on Resolve's automatic Smart Bins for Keywords once (Preferences > User > Editing). They can't be made by script.
-- First run on two real games: the second look found all ten known goals and cut false ones from seven to one. Strike times were within about 0.2 s on most goals.
+- First run on two real games: the second look found all ten known goals and cut false ones from seven to two, both shots that went just wide. Strike times were within about 0.2 s on most goals.
 - The scan's questions changed, so pressing Start again on a game scanned earlier sends its clips again. `--no-tag` reopens it without sending anything.
 
 ## Player profiles that learn

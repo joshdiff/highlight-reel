@@ -113,8 +113,8 @@ class Review:
                             'number': m.get('number') or '', 'sure': m.get('sure'), **({k: m.get(k) for k in tag.GOAL_EDGES} if 'recorded' in t and m['action'] == 'goal' else {}), 'who': m.get('who', 'other'), 'tag': None,
                             **{k: m.get(k) for k in ('result', 'key', 'quality', 'others')}}
         for pid, p in out.items():
-            p['second'] = second.get(pid)
-        self._second(out, chosen)
+            p['second'] = second.get(pid) or self._other_entry(p, second)
+        self._second(out, chosen, tags)
         for p in out.values():
             if p.get('who_set'):                     # the person said who it is, which outranks the model
                 p['who'] = p['who_set']
@@ -132,14 +132,40 @@ class Review:
                 p['parts'], p['missing'] = goal_parts(p, tags)
         return out
 
-    def _second(self, out, chosen):
+    @staticmethod
+    def _other_entry(p, second):
+        """The same goal can be listed twice, and the person may have answered the entry that wasn't checked."""
+        if p['action'] != 'goal':
+            return None
+        a, b = p['found']; hits = [x for x in second.values() if x['clip'] == p['clip'] and min(b, x['stamp'][2]) - max(a, x['stamp'][1])
+                                   > 0.5 * min(b - a, x['stamp'][2] - x['stamp'][1])]
+        return max(hits, key=lambda x: x['outcome'] == 'goal', default=None)
+
+    def _answered(self, p, x, tags):
+        """A goal the person confirmed keeps its answer and its cut. The strike is added, and a number or player the person left as
+        the first pass had it is corrected."""
+        import closer
+        if p['action'] != 'goal' or p['tag'] == 'wrong' or p['decision'] in ('denied', 'not_player') or x['outcome'] != 'goal':
+            return
+        if x['contact'] is not None and p['start'] <= x['contact'] <= p['end']:
+            p['key'] = x['contact']
+        first = next((m for m in tags.get(p['clip'], {}).get('moments') or [] if m['action'] == p['model_action'] and abs(m['start'] - p['found'][0]) < 0.05), None)
+        number, role = closer.reads(x, self.setup)
+        if first and number and p['number'] == (first.get('number') or ''):
+            p['number'] = number
+        if first and self.setup.get('kind') == 'player' and p['team'] == 'ours' and not p.get('who_set') and p['who'] == first.get('who') and role:
+            p['who'] = 'player'; p['role'] = role
+
+    def _second(self, out, chosen, tags):
         """What the second look (closer.py) found, for plays the person hasn't answered. Nothing is hidden: a goal it doubts
         stays in the list with its reason, and a shot it saw go in moves to the goals."""
         import closer
         for pid, p in out.items():
             x = p['second']
-            if not x or pid in chosen:
+            if not x:
                 continue
+            if pid in chosen:
+                self._answered(p, x, tags); continue
             goal = x['outcome'] == 'goal'
             if goal and p['action'] == 'shot':
                 p['action'] = 'goal'; p['assist_start'] = p['in_net'] = p['scorer_back'] = None
@@ -208,6 +234,10 @@ class Review:
                 if not re.fullmatch(r'\d{0,3}', str(new['number'])):
                     raise ValueError('a shirt number has up to 3 digits')
                 p['number'] = str(new['number'])
+            if 'assist' in new:                      # who made the last pass
+                if not re.fullmatch(r'\d{0,3}', str(new['assist'])):
+                    raise ValueError('a shirt number has up to 3 digits')
+                p['assist'] = str(new['assist'])
             if 'who' in new:
                 if new['who'] not in ('player', 'other'):
                     raise ValueError('unknown player')

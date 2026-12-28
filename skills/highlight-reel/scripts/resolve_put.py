@@ -5,17 +5,20 @@ Usage: python3 resolve_put.py PACKAGE.json --project NAME [--dry]
   --project  must be the name of the project that is open; this never opens, closes or creates one
 
 One clip can hold several moments, and a Smart Bin shows whole clips, so keywords on the clip would mix up their players and types.
-Every moment therefore gets a subclip of its own, in the bin MOMENTS: named after the play, with its keywords ("Goal", "#22", "Checked",
+Every moment therefore gets a subclip of its own, named after the play, with its keywords ("Goal", "#22", "Checked",
 "5 stars"), its reason as description, and a colour for the kind of play. Smart Bins work on those. With Preferences > User > Editing >
 Automatic Smart Bins > Keywords on, Resolve makes a bin per keyword by itself (the scripting API can't make Smart Bins).
 The source clips get duration markers over the same moments, and a red one on the key instant (the shot, the save) for speed ramps and stills.
 Flags are left to the person. Timelines are cut from the full originals, not from the subclips, so every edge can be pulled out.
-Sources go in FOOTAGE and timelines in _SEQUENCES. Safe to repeat: only what was made here is updated, a person's markers, keywords, colours
-and timelines are left alone, and a timeline name already taken gets " v2".
+Bins: one per game, with FOOTAGE, MOMENTS and _SEQUENCES in it, so one project can hold a season; packages over several games and recruiting
+tapes go in _PACKAGES. Smart Bins only search the open project, so a player's season needs its games in one project.
+Safe to repeat, and to add a game to a project that has others: a clip already in the project is used where it is, only what was made here is
+updated, a person's markers, keywords, colours and timelines are left alone, and a timeline name already taken gets " v2".
 Needs Resolve Studio with Preferences > System > General > External scripting set to Local."""
 import json, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import moments, timeline_export as te
+from goals_timeline import SHAPES
 
 COLOUR = {**dict.fromkeys(('goal', 'assist'), 'Green'), **dict.fromkeys(('save', 'keeper claim'), 'Yellow'), 'celebration': 'Pink',
           **dict.fromkeys(('tackle', 'interception', 'block', 'clearance'), 'Purple')}      # other attacking play Blue, key instant Red; the names are marker AND clip colours
@@ -39,9 +42,8 @@ def connect():
     return r
 
 
-def folder(pool, name):
-    root = pool.GetRootFolder()
-    return next((f for f in root.GetSubFolderList() if f.GetName() == name), None) or pool.AddSubFolder(root, name)
+def folder(pool, name, parent):
+    return next((f for f in parent.GetSubFolderList() or [] if f.GetName() == name), None) or pool.AddSubFolder(parent, name)
 
 
 def clips(f):
@@ -115,39 +117,70 @@ def subclip(storage, path, x, have):
     return [] if all(done) else ['details of subclip ' + x['name']]
 
 
+def timeline(p, pool, name, rows, items, asp):
+    """One timeline from the full source clips already in the project → (timeline, what Resolve refused). Built through the API, not
+    from the FCPXML: an import adds every source clip again, follows the project's shape and drops the markers."""
+    W, H = te.OUT_SIZES[asp]; t = pool.CreateEmptyTimeline(name); bad = []
+    if not t:
+        return None, [f'{name}: timeline not created']
+    p.SetCurrentTimeline(t)
+    for k, v in (('useCustomSettings', '1'), ('timelineResolutionWidth', str(W)), ('timelineResolutionHeight', str(H)), ('timelineFrameRate', '29.97')):
+        t.SetSetting(k, v)
+    if (str(t.GetSetting('timelineResolutionWidth')), str(t.GetSetting('timelineResolutionHeight'))) != (str(W), str(H)):
+        bad.append(f'{name}: size is not {W}x{H}')
+    for r in rows:
+        m = te.media_info(r['path']); fps = float(m['fps']); a = round(r['start'] * fps)
+        made = pool.AppendToTimeline([{'mediaPoolItem': items[r['path']], 'startFrame': a, 'endFrame': max(a, round(r['end'] * fps) - 1)}])
+        if not made or not made[0]:
+            bad.append(f"{name}: {r['mark']} not added"); continue
+        fill = max(W / m['width'], H / m['height']) / min(W / m['width'], H / m['height'])      # over "fit": no bars
+        if fill > 1.001 and not (made[0].SetProperty('ZoomX', fill) and made[0].SetProperty('ZoomY', fill)):
+            bad.append(f"{name}: {r['mark']} not enlarged to fill the frame")
+        if not t.AddMarker(made[0].GetStart() - t.GetStartFrame(), COLOUR.get(r['mark'].split(' ')[0].lower(), 'Blue'), r['mark'], r['note'], 1, OURS + 'timeline'):
+            bad.append(f"{name}: marker {r['mark']}")
+    return t, bad
+
+
 def put(resolve, d, project):
     p = resolve.GetProjectManager().GetCurrentProject()
     if not p or p.GetName() != project:
         sys.exit(f"resolve_put: the open project is \"{p.GetName() if p else 'none'}\", not \"{project}\". Open the right one first")
-    pool = p.GetMediaPool(); before = p.GetCurrentTimeline(); was = pool.GetCurrentFolder(); footage, sequences = folder(pool, 'FOOTAGE'), folder(pool, '_SEQUENCES'); subs = folder(pool, 'MOMENTS')
+    pool = p.GetMediaPool(); before = p.GetCurrentTimeline(); was = pool.GetCurrentFolder(); root = pool.GetRootFolder()
     is_sub = lambda i: bool(i.GetThirdPartyMetadata(MOMENT))          # a subclip has its source's file path too
-    have = lambda: {i.GetClipProperty('File Path'): i for i in clips(pool.GetRootFolder()) if i.GetClipProperty('File Path') and not is_sub(i)}
-    want = wanted(d); known = have(); missing = [f for f in want if f not in known]
-    if missing:
-        pool.SetCurrentFolder(footage); pool.ImportMedia(missing); known = have()
-    bad = [f'{os.path.basename(f)}: not imported' for f in want if f not in known]
-    for f, c in want.items():
-        if f in known:
-            bad += [f'{os.path.basename(f)}: {x}' for x in mark(known[f], c)]
+    every = clips(root); known = {}
+    for i in every:                              # a copy already in the project is used where it is, whichever bin that is
+        f = i.GetClipProperty('File Path')
+        if f and not is_sub(i):
+            known.setdefault(f, i)
+    subs = {i.GetThirdPartyMetadata(MOMENT).split('|')[0]: i for i in every if is_sub(i)}
+    want = wanted(d); games = {}; bad = []
+    for m in d['moments']:
+        for x in m['parts']:
+            games.setdefault(m['game'], set()).add(x['path'])
+    for game, paths in sorted(games.items()):
+        home = folder(pool, game, root); missing = sorted(f for f in paths if f not in known)
+        if missing:
+            pool.SetCurrentFolder(folder(pool, 'FOOTAGE', home))
+            for i in pool.ImportMedia(missing) or []:
+                known[i.GetClipProperty('File Path')] = i
+        pool.SetCurrentFolder(folder(pool, 'MOMENTS', home))
+        for f in sorted(paths):
+            if f not in known:
+                bad.append(f'{os.path.basename(f)}: not imported'); continue
+            bad += [f'{os.path.basename(f)}: {x}' for x in mark(known[f], want[f])]
+            for x in want[f]['subclips']:
+                bad += [f'{os.path.basename(f)}: {y}' for y in subclip(resolve.GetMediaStorage(), f, x, subs)]
     taken = {p.GetTimelineByIndex(i + 1).GetName() for i in range(p.GetTimelineCount())}; made = []
-    pool.SetCurrentFolder(sequences)
-    for name, f in d['timelines'].items():
+    pool.SetCurrentFolder(folder(pool, '_SEQUENCES', folder(pool, next(iter(games)), root)) if len(games) == 1 and d['kind'] != 'recruiting'
+                          else folder(pool, '_PACKAGES', root))
+    rows = [r for r in d['rows'] if r['path'] in known]
+    for name in d['timelines']:
         free, n = name, 2
         while free in taken:
             free = f'{name} v{n}'; n += 1
-        t = pool.ImportTimelineFromFile(f, {'timelineName': free, 'importSourceClips': True})
+        t, refused = timeline(p, pool, free, rows, known, SHAPES[name.rsplit(' ', 1)[-1]]); bad += refused
         if t:
             made.append(free); taken.add(free)
-        else:
-            bad.append(f'{free}: timeline not imported')
-    stray = [i for i in sequences.GetClipList() or [] if i.GetClipProperty('File Path') and not is_sub(i)]
-    if stray:
-        pool.MoveClips(stray, footage)
-    pool.SetCurrentFolder(subs)                  # last, so that the timelines can only link to the full clips
-    known_subs = {i.GetThirdPartyMetadata(MOMENT).split('|')[0]: i for i in clips(pool.GetRootFolder()) if is_sub(i)}
-    for f, c in want.items():
-        for x in c['subclips']:
-            bad += [f'{os.path.basename(f)}: {y}' for y in subclip(resolve.GetMediaStorage(), f, x, known_subs)]
     pool.SetCurrentFolder(was)
     if before:
         p.SetCurrentTimeline(before)

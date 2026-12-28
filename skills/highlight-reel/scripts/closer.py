@@ -116,9 +116,15 @@ def look(p, s, o):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def numbers(second, s):
+    """The shirt numbers it read, without those that may be half of the player's: a 2 can be a half-hidden 22."""
+    mine = str(s.get('number') or '')
+    return {k: v for k, v in second['numbers'].items() if v == mine or v not in mine}
+
+
 def reads(second, s):
     """(scorer's number, who the player is in this goal: 'scorer', 'assist' or None). A number that was read outranks an impression."""
-    n = second['numbers']; mine = str(s.get('number') or '')
+    n = numbers(second, s); mine = str(s.get('number') or '')
     def is_player(who, said):
         return n[who] == mine if mine and who in n else said == 'yes'
     if s.get('kind') != 'player':

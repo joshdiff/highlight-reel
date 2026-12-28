@@ -59,7 +59,7 @@ video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 .stage{padding:7px 4px;border-bottom:1px solid var(--line)}
 .stage.live span{color:var(--mark)} .stage.failed span{color:var(--no)}
 footer{grid-column:1/-1;border-top:1px solid var(--line);padding:10px 16px 14px;background:var(--panel)}
-#num{width:52px;font:inherit;color:inherit;background:var(--raise);border:1px solid var(--line);border-radius:6px;padding:7px 8px}
+#num, #assist{width:52px;font:inherit;color:inherit;background:var(--raise);border:1px solid var(--line);border-radius:6px;padding:7px 8px}
 #filter{padding:0 10px 10px;flex-wrap:nowrap} #filter select{flex:1;min-width:0;padding:6px}
 #reel{display:flex;gap:6px;overflow-x:auto;margin:10px 0 0;padding:2px 2px 4px;list-style:none;min-height:58px}
 #reel li{flex:none;min-width:104px}
@@ -93,7 +93,7 @@ footer{grid-column:1/-1;border-top:1px solid var(--line);padding:10px 16px 14px;
 <main>
   <div id="screen"><video id="v" playsinline preload="auto"></video><div id="blank"></div></div>
   <div id="about"><p><b id="name"></b></p>
-    <label class="soft tagged">Player <select id="whois"></select></label><label class="soft tagged">Number <input type="text" id="num" inputmode="numeric" maxlength="3"></label><label class="soft tagged">Team <select id="side"></select></label><label class="soft">Play type <select id="action"></select></label></div>
+    <label class="soft tagged">Player <select id="whois"></select></label><label class="soft tagged">Number <input type="text" id="num" inputmode="numeric" maxlength="3"></label><label class="soft tagged" id="assistbox">Assist by <input type="text" id="assist" inputmode="numeric" maxlength="3"></label><label class="soft tagged">Team <select id="side"></select></label><label class="soft">Play type <select id="action"></select></label></div>
   <p id="goalnote" class="soft" hidden></p>
   <dl id="found" aria-label="What the model found"></dl>
   <div id="trim"><div class="rail"></div><div class="sel"></div><div class="now"></div>
@@ -258,6 +258,7 @@ function drawPlay() {
   $('name').textContent = p.clip; 
   const game = whole(tab); document.querySelectorAll('.tagged').forEach(e => e.hidden = !game); $('whois').parentElement.hidden = !game || !nick();
   if (document.activeElement !== $('num')) $('num').value = p.number;
+  $('assistbox').hidden = !game || p.action !== 'goal'; if (document.activeElement !== $('assist')) $('assist').value = p.assist || '';
   if (document.activeElement !== $('whois')) { $('whois').replaceChildren(new Option(nick(), 'player'), ...(p.who === 'maybe' ? [new Option(`Possibly ${nick()}`, 'maybe')] : []), new Option('Someone else', 'other')); $('whois').value = p.who; } $('must').hidden = $('notme').hidden = game;
   $('approve').firstChild.textContent = game && tab !== 'goals' ? 'Correct' : 'Approve'; $('deny').firstChild.textContent = game && tab !== 'goals' ? 'Wrong' : 'Deny';
   if (document.activeElement !== $('side')) { $('side').replaceChildren(...['ours', 'opponents', 'unsure'].map(t => new Option(side(t), t))); $('side').value = p.team; }
@@ -360,6 +361,7 @@ $('approve').onclick = () => decide('approved'); $('deny').onclick = () => decid
 $('notme').onclick = () => decide('not_player'); $('clear').onclick = () => decide(null); $('undo').onclick = () => post('/undo');
 $('fwho').onchange = $('ftype').onchange = e => { e.target.blur(); const l = inTab('game'); if (l.length && !l.some(p => p.id === cur)) pick(l[0].id, false); else draw(); };
 $('whois').onchange = e => { post('/change', {id: cur, who: e.target.value}); e.target.blur(); };
+$('assist').onchange = e => { post('/change', {id: cur, assist: e.target.value.trim().replace('#', '')}); e.target.blur(); };
 $('num').onchange = e => { post('/change', {id: cur, number: e.target.value.trim().replace('#', '')}); e.target.blur(); };
 $('side').onchange = e => { post('/change', {id: cur, team: e.target.value}); e.target.blur(); };
 $('action').onchange = e => { post('/change', {id: cur, action: e.target.value}); e.target.blur(); };

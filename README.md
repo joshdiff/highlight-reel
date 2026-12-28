@@ -68,9 +68,11 @@ python3 moments.py package season --from 2026-08-01
 python3 moments.py package recruiting --player 22        # one player, strongest first, wide only
 python3 resolve_put.py ~/.hr_work/packages/<name>.json --project "<the open Resolve project>"
 ```
-- `resolve_put.py` imports the package's timelines and gives every moment its own subclip in a `MOMENTS` bin, with keywords such as `Goal`, `#22` and `5 stars` and a colour for the kind of play. The source clips get a marker over each moment and a red one on the key instant (for speed ramps and stills). Repeating it updates only what it made.
+- `resolve_put.py` builds the package's timelines and gives every moment its own subclip, with keywords such as `Goal`, `#22` and `5 stars` and a colour for the kind of play. The source clips get a marker over each moment and a red one on the key instant (for speed ramps and stills). Repeating it updates only what it made.
+- Each game gets its own bin (`FOOTAGE`, `MOMENTS`, `_SEQUENCES`), and packages over several games go in `_PACKAGES`, so one project can hold a team's season. Smart Bins only search the open project.
+- A goal goes into a package only after you confirmed it on the review page. "Assist by" there says who made the last pass.
 - For a Smart Bin per player, play type and rating, turn on Resolve's automatic Smart Bins for Keywords once (Preferences > User > Editing). They can't be made by script.
-- Tested against a stand-in for Gemini and for Resolve, not the real ones yet.
+- First run on two real games: the second look found all ten known goals and cut false ones from seven to one. Strike times were within about 0.2 s on most goals.
 - The scan's questions changed, so pressing Start again on a game scanned earlier sends its clips again. `--no-tag` reopens it without sending anything.
 
 ## Player profiles that learn

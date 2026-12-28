@@ -15,7 +15,7 @@ One moment: type, result, team, people [{role, number, name}], start / key / end
 player_sure (settled, maybe), checked (a person confirmed it), parts (a goal can span two clips)."""
 import json, os, re, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import goals_timeline, hrstate, review, setup
+import closer, goals_timeline, hrstate, review, setup
 
 DIR = os.path.join(hrstate.LIB, 'moments')
 MAKER = {'goal': 'scorer', 'save': 'goalkeeper', 'keeper claim': 'goalkeeper'}
@@ -42,7 +42,12 @@ def from_review(rv, game):
     good = [p for p in plays.values() if p['tag'] != 'wrong' and p['model_action'] is not None and p['action'] != 'other'
             and not (p['model_action'] == 'goal' and p['decision'] == 'denied')
             and not (p['action'] == 'goal' and p['tag'] is None and p['decision'] is None and p.get('second') and p['second']['outcome'] != 'goal')]
-    goals = [p for p in good if p['action'] == 'goal']
+    sure = lambda p: (p['tag'] == 'right' or p['decision'] in review.IN_REEL, bool(p.get('second')), p.get('sure') or 0)
+    goals = []
+    for p in sorted((p for p in good if p['action'] == 'goal'), key=sure, reverse=True):      # one goal can be listed twice
+        if not any(g['team'] == p['team'] and g['clip'] == p['clip'] and min(g['end'], p['end']) > max(g['start'], p['start']) for g in goals):
+            goals.append(p)
+    good = [p for p in good if p['action'] != 'goal' or any(p is g for g in goals)]
     for p in good:
         with_goal = next((g for g in goals if g is not p and g['team'] == p['team'] and review.near(p, g, 1)), None)
         if with_goal and p['action'] in ('assist', 'shot', 'celebration'):
@@ -56,12 +61,12 @@ def from_review(rv, game):
             people.append({'role': role, 'number': number, 'name': known.get(number, '') if ours else ''})
         is_player = p['who'] == 'player' and s.get('kind') == 'player'
         if p['action'] == 'goal':
-            involved = is_player and not p.get('role') and p['number'] and p['number'] != mine
-            helper = (p.get('second') or {}).get('numbers', {}).get('passer') or next(
+            told = str(p.get('assist') or ''); involved = is_player and not told and not p.get('role') and p['number'] and p['number'] != mine
+            helper = told or (closer.numbers(p['second'], s).get('passer') if p.get('second') and p['second']['outcome'] == 'goal' else '') or next(
                 (q['number'] for q in good if q['action'] == 'assist' and q['team'] == p['team'] and q['number'] and review.near(p, q, 1)), '')
-            if p.get('role') == 'assist':
+            if p.get('role') == 'assist' and not told:
                 helper = mine
-            person('scorer', p['number'] or (mine if is_player and not p.get('role') and helper != mine else ''))
+            person('scorer', p['number'] if p['number'] and p['number'] != helper else (mine if is_player and not p.get('role') and helper != mine else ''))
             if helper:
                 person('assist', helper)
             if involved:
@@ -129,8 +134,8 @@ length = lambda m: sum(x['end'] - x['start'] for x in m['parts'])
 
 
 def choose(kind, found, seconds=None):
-    """The moments of a package in running order. Over the limit, the lowest rated go first; goals never do."""
-    k = PACKAGES[kind]; picked = [m for m in found if k['take'](m) and (kind == 'pick' or m['type'] not in STORY)]; limit = seconds or k['seconds']
+    """The moments of a package in running order. A goal needs a person's yes first, because a false one spoils the video. Over the limit, the lowest rated go first; goals never do."""
+    k = PACKAGES[kind]; picked = [m for m in found if k['take'](m) and (kind == 'pick' or m['type'] not in STORY and (m['checked'] or m['type'] != 'goal'))]; limit = seconds or k['seconds']
     if limit:
         total = sum(map(length, picked))
         for m in sorted((m for m in picked if m['type'] != 'goal'), key=lambda m: (m['type'] in KEY, m['rating'], m['checked'])):
@@ -181,7 +186,7 @@ def package(kind, picked, name, out):
         xml, total = goals_timeline.build(rows, f'{name} {shape}', asp); f = os.path.join(out, f'{name} {shape}.fcpxml')
         open(f, 'w', encoding='utf-8').write(xml); files[f'{name} {shape}'] = f
     used = {r['path'] for r in rows}; also = [m for m in find(ours=False) if any(x['path'] in used for x in m['parts'])]
-    f = os.path.join(out, f'{name}.json'); hrstate._write(f, {'name': name, 'kind': kind, 'timelines': files, 'moments': picked, 'on_clips': also})
+    f = os.path.join(out, f'{name}.json'); hrstate._write(f, {'name': name, 'kind': kind, 'timelines': files, 'moments': picked, 'rows': rows, 'on_clips': also})
     return f, total
 
 
@@ -213,6 +218,9 @@ def main(a):
     name = opt('--name') or ' '.join(x for x in (picked[0]['game'] if len({m['game'] for m in picked}) == 1 else '', f'#{player}' if player else '', kind) if x)
     f, total = package(kind, picked, name.replace('/', '-'), opt('--out') or os.path.join(hrstate.HOME, 'packages'))
     print(f'{len(picked)} of {len(found)} moments, {total:.0f} s → {f}')
+    waiting = [m for m in found if m['type'] == 'goal' and not m['checked']] if kind != 'pick' else []
+    if waiting:
+        print('Left out until a person confirms them on the review page:\n  ' + '\n  '.join(f"{m['clip']} at {m['start']:.0f} s, {label(m)}" for m in waiting))
     loose = [m for m in picked if not m['checked']]
     if loose:
         print('Not checked by a person yet:\n  ' + '\n  '.join(f"{m['clip']} {label(m)}" for m in loose))

@@ -110,6 +110,14 @@ def reel_id(s):
     return f'{who}--{plays}'
 
 
+def looks(s):
+    """What singles the player out in the picture, without a name."""
+    kit = (f"{s['shirt']} shirt" if s.get('shirt') else '') + (f", {s['shorts']} shorts" if s.get('shorts') else '')
+    facts = [f"number {s['number']}" if s.get('number') else '', kit, f"{s['sleeves']} undersleeves" if s.get('sleeves') else '',
+             s.get('position') or '', *(f'{w}: {s[k]}' for k, w in LOOK.items() if s.get(k)), s.get('accessories') or '', s.get('other') or '']
+    return '; '.join(f for f in facts if f)
+
+
 def describe(s):
     """The model's instructions for this run. No names: the model needs what it can see, not who it is."""
     kit = (f"{s['shirt']} shirt" if s['shirt'] else '') + (f", {s['shorts']} shorts" if s.get('shorts') else '')
@@ -118,10 +126,8 @@ def describe(s):
         other += f" That side's goalkeeper wears {s['keeper']}."
     plays, every = ', '.join(s['plays']), s.get('everyone') or []
     if s['kind'] == 'player':
-        facts = [f"number {s['number']}" if s.get('number') else '', kit, f"{s['sleeves']} undersleeves" if s.get('sleeves') else '',
-                 s.get('position') or '', *(f'{w}: {s[k]}' for k, w in LOOK.items() if s.get(k)), s.get('accessories') or '', s.get('other') or '']
         target = 'this player'
-        who = f"The player to look for: {'; '.join(f for f in facts if f)}.{other}"
+        who = f"The player to look for: {looks(s)}.{other}"
         how = ('Identify the player by what you can see (number, kit, hair, boots, build). Teammates wear the same kit, so if the '
                'number is not readable and nothing else singles the player out, answer "unsure" for involved with a low confidence. Do not guess. When something you see rules the player out, '
                'such as another number or different hair, answer "no".')

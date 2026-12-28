@@ -49,10 +49,13 @@ def from_review(rv, game):
         if not any(g['team'] == p['team'] and g['clip'] == p['clip'] and min(g['end'], p['end']) > max(g['start'], p['start']) for g in goals):
             goals.append(p)
     good = [p for p in good if p['action'] != 'goal' or any(p is g for g in goals)]
+    no_goal = [p for p in plays.values() if p['action'] == 'goal' and (p['tag'] == 'wrong' or p['decision'] == 'denied')]      # a person said it wasn't one
     for p in good:
         with_goal = next((g for g in goals if g is not p and g['team'] == p['team'] and review.near(p, g, 1)), None)
         if with_goal and p['action'] in ('assist', 'shot', 'celebration'):
             continue                             # it is part of that goal, and its maker is named there
+        if p['action'] == 'assist' and not sure(p)[0] and any(g['team'] == p['team'] and review.near(p, g, 1) for g in no_goal):
+            continue                             # a pass before something that wasn't a goal is no assist
         ours = p['team'] == 'ours'; people = []
 
         def person(role, number):
@@ -85,6 +88,7 @@ def from_review(rv, game):
                     'rating': 5 if p['decision'] == 'must' else p.get('quality') or USUAL.get(p['action'], 3),
                     'player_sure': {'player': 'settled', 'maybe': 'maybe'}.get(p['who'], '') if s.get('kind') == 'player' else '',
                     'player': mine if s.get('kind') == 'player' and p['who'] in ('player', 'maybe') else '',
+                    'look': setup.looks(s) + (f"; not number {', '.join(map(str, s['lookalikes']))}" if s.get('lookalikes') else '') if s.get('kind') == 'player' else '',
                     'net': p.get('in_net') if p['action'] == 'goal' else None, 'turned_down': p['decision'] == 'denied' and p['tag'] != 'right',
                     'checked': p['tag'] == 'right' or p['decision'] in review.IN_REEL,
                     'evidence': p['evidence'], 'parts': parts})
@@ -167,7 +171,9 @@ def pieces(picked):
     out = []
     for m in picked:
         maker = next((x['number'] for x in m['people'] if x['role'] not in ('assist', 'passer', 'involved')), '')
-        beats = lambda x: [{'type': m['type'], 'key': m['key'], 'net': m.get('net'), 'number': maker}] if x['clip'] == m['clip'] else []
+        helper = next((x['number'] for x in m['people'] if x['role'] == 'assist'), '')
+        beats = lambda x: [{'type': m['type'], 'key': m['key'], 'net': m.get('net'), 'number': maker,
+                             'look': m.get('look', '') if maker and maker == m['player'] else '', 'helper': helper}] if x['clip'] == m['clip'] else []
         for i, x in enumerate(m['parts']):
             last = out[-1] if out else None
             if last and last['path'] == x['path'] and x['start'] < last['end'] and x['end'] > last['start']:

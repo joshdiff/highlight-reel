@@ -155,6 +155,8 @@ class Review:
             return
         if x['contact'] is not None and p['start'] <= x['contact'] <= p['end']:
             p['key'] = x['contact']
+        if p.get('in_net') is None and x['in_net'] is not None and (p.get('key') or p['start']) <= x['in_net'] <= p['end']:
+            p['in_net'] = x['in_net']
         first = next((m for m in tags.get(p['clip'], {}).get('moments') or [] if m['action'] == p['model_action'] and abs(m['start'] - p['found'][0]) < 0.05), None)
         number, role = closer.reads(x, self.setup)
         if first and number and p['number'] == (first.get('number') or ''):

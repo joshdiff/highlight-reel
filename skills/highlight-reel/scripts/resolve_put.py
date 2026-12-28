@@ -147,6 +147,7 @@ def followed(p, pool, name, f, rows, items, folders, asp):
     """The vertical timeline with follow.py's keyframes. Only an import can carry those (the API can't write them). It has to link to
     the clips that are already here; when it doesn't, it is taken out again and → (None, why)."""
     W, H = te.OUT_SIZES[asp]; every = lambda: {i.GetUniqueId(): i for i in clips(pool.GetRootFolder())}; before = every(); ours = {items[r['path']].GetUniqueId() for r in rows}
+    shape = {k: p.GetSetting(k) for k in ('timelineResolutionWidth', 'timelineResolutionHeight')}
     t = pool.ImportTimelineFromFile(f, {'timelineName': name, 'importSourceClips': False, 'sourceClipsFolders': folders}); why = 'not imported'
     if t:
         for k, v in (('useCustomSettings', '1'), ('timelineResolutionWidth', str(W)), ('timelineResolutionHeight', str(H))):
@@ -155,6 +156,9 @@ def followed(p, pool, name, f, rows, items, folders, asp):
         why = f'{len(got)} of {len(rows)} pieces came in' if len(got) != len(rows) else 'not linked to the clips in the project' if not all(
             m and m.GetUniqueId() in ours for m in linked) else 'wrong size' if (str(t.GetSetting('timelineResolutionWidth')), str(t.GetSetting('timelineResolutionHeight'))) != (str(W), str(H)) \
             else 'wrong frame rate' if not str(t.GetSetting('timelineFrameRate')).startswith('29.97') else ''
+    for k, v in shape.items():                   # the import gives the whole project the vertical size
+        if v and str(p.GetSetting(k)) != str(v):
+            p.SetSetting(k, str(v))
     if why:
         if t:
             pool.DeleteTimelines([t])
@@ -162,6 +166,7 @@ def followed(p, pool, name, f, rows, items, folders, asp):
         if extra:
             pool.DeleteClips(extra)              # only what this import brought in
         return None, why
+    t.SetStartTimecode('01:00:00:00')            # like the timelines Resolve makes itself
     for i, r in zip(got, rows):
         t.AddMarker(i.GetStart() - t.GetStartFrame(), COLOUR.get(r['mark'].split(' ')[0].lower(), 'Blue'), r['mark'], r['note'], 1, OURS + 'timeline')
     return t, ''

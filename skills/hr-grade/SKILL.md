@@ -30,7 +30,9 @@ Only for a timeline they are about to export, only after they say it is graded, 
    ```
 4. Tell them where it is: Color page, that clip, one node called FIX. They can switch it off there; `fix.py remove` takes it out.
 
-**Where the grade sits matters.** Resolve works through Group Pre-Clip, then the clip, then Group Post-Clip. With the grade in Post-Clip, the fix works before it, on everything the camera recorded. In a test with the same grade in Pre-Clip, the same fix did only about half as much for burnt-out shirts. So leave the grade in Post-Clip, and don't move a grade that is somewhere else: say what it means and let them choose.
+**The order.** Resolve works through Group Pre-Clip, then the clip, then Group Post-Clip. The person's grade goes in Group Pre-Clip and is the base for every clip, a fix comes after it on the clip, and Group Post-Clip stays empty. `check` says where it found the grade. If both places have nodes it stops: ask which one is the grade, then pass `--grade pre` or `--grade post`. A game already graded in Group Post-Clip stays as it is; fixes work there too, but come before the grade. Compared at the same field brightness on two clips, a dark clip came out about the same either way, and burnt-out shirts got a little less detail back with the fix after the grade.
+
+A fix after the grade needs a larger number for the same change, so don't judge it by the number. It stops where the whites, the sky or the shadows would suffer, and says so. If it hardly moves, the clip can't be helped much this way: say that instead of forcing it.
 
 ## The automatic route
 **Scope: deliverable.** Requires `assemble` done. Item IDs come from `hrstate.py deliv get resolve.items` (skip title/bumper items).

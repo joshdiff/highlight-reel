@@ -1,6 +1,6 @@
 """Small fixes on single clips, on top of the grade a person gave the whole game in its colour group. The group is never touched.
 
-Usage: python3 fix.py check   --project NAME --timeline NAME [--like NAME] [--sport S] --out DIR
+Usage: python3 fix.py check   --project NAME --timeline NAME [--like NAME] [--sport S] [--grade pre|post] --out DIR
        python3 fix.py preview --project NAME --out DIR --clips 0123,0145 [--stops 0145=-0.4]
        python3 fix.py apply   --project NAME --out DIR --clips 0123 [--also TIMELINE]
        python3 fix.py remove  --project NAME --timeline NAME --clips 0123
@@ -9,11 +9,13 @@ Usage: python3 fix.py check   --project NAME --timeline NAME [--like NAME] [--sp
   apply    puts in exactly the fix that preview worked out, only on the clips named. --also: the same clips in another timeline, such as the vertical one
   remove   takes it out again
   --like   take "normal" from another timeline of the project, when this one has few clips of the game
+  --grade  which place holds the grade, when both of a group's places have nodes. Else it is read from the project
   --stops  use this much instead of what was worked out
 
-A fix is one node, labelled FIX, in the clip's own graph, holding exposure and, if a clip is clearly off, white balance. It can be switched off on
-the Color page. A clip that has any node of its own is refused. Where the grade is in Group Post-Clip, the fix works before it, on everything the camera recorded, so
-highlights can come back; where it is in Group Pre-Clip a fix still works, but only about half as strongly. The aim is the median of the game's other clips under the person's grade, never a fixed number.
+Resolve works through Group Pre-Clip, then the clip, then Group Post-Clip. The person's grade is the base for the whole game and belongs in Group Pre-Clip,
+Group Post-Clip stays empty, and a fix is one node, labelled FIX, in the clip's own graph, right after the grade. It holds exposure and, if a clip is clearly
+off, white balance, and can be switched off on the Color page. A clip that has any node of its own is refused. Games graded in Group Post-Clip work too: the fix then comes before
+the grade. The aim is the median of the game's other clips under the person's grade, never a fixed number, and the picture decides how far a fix goes: the field, the whites, the sky, the blacks.
 Resolve must be open with that project (it is never opened or closed here) and can't be used meanwhile."""
 import argparse, json, math, os, subprocess, sys, tempfile, time
 import cv2, numpy as np
@@ -23,7 +25,10 @@ import hrstate, look, resolve_put as rp, sports, timeline_export as te
 NODE = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'reference', 'fix.drx')      # one node labelled FIX, nothing else in it
 LABEL = 'FIX'; OURS = {'Primary Balance', 'Primary Offset', 'Saturation, Hue & Lum Mix'}         # what SetCDL turns on in a node
 AT = (0.2, 0.5, 0.8)                             # where in a clip to look
-MOST = 1.0                                       # stops, the largest fix
+MOST = {'pre': 3.0, 'post': 1.0}                 # stops, only a stop for a search gone wrong. After the grade the same number does less, so it may be larger
+STEP = {'pre': 0.2, 'post': 0.1}
+INK = 5.0                                        # % more of the picture that may go black when it gets darker
+HAZE = 0.03                                      # how much the darkest parts may lift (0 to 1 on screen) before a brighter picture looks milky
 ODD = 0.3                                        # a clip this far from the others (doublings of the field's brightness on screen) is worth a look
 CAST = 0.035                                     # and this far in red or blue against green, on whites and greys
 WHITE = 3.0                                      # % more of the picture gone white than in the game's other clips. The top third doesn't count: a white sky is normal, white shirts aren't
@@ -58,6 +63,11 @@ def ours(item):
 
 def groups(p):
     return {g.GetName(): (nodes(g.GetPreClipNodeGraph()), nodes(g.GetPostClipNodeGraph())) for g in p.GetColorGroupsList() or []}
+
+
+def place(graphs):
+    """Which of a group's two graphs holds the grade: pre, post, both or none."""
+    used = [len(n) > 1 or any(any(x) for x in n) for n in graphs]; return {(1, 0): 'pre', (0, 1): 'post', (1, 1): 'both', (0, 0): 'none'}[tuple(map(int, used))]
 
 
 def pieces(t):
@@ -124,7 +134,7 @@ def measured(pics, surface, tmp):
     for a in pics:
         cv2.imwrite(f, cv2.resize(a, (a.shape[1] // 2, a.shape[0] // 2), interpolation=cv2.INTER_AREA)); m = look.measure(f, surface); rgb = m['neutral_rgb']
         rows.append({'field': m['surface_luma'] if m['surface_frac'] > 0.08 else None, 'all': m['frame_luma'], 'white': 100 * float((a[len(a) // 3:].min(axis=2) >= 250).mean()), 'sky': 100 * float((a.min(axis=2) >= 250).mean()),
-                     'black': 100 * float((a.max(axis=2) <= 6).mean()), 'red': rgb[0] - rgb[1] if rgb and m['neutral_frac'] > 0.003 else None, 'blue': rgb[2] - rgb[1] if rgb and m['neutral_frac'] > 0.003 else None})
+                     'black': 100 * float((a.max(axis=2) <= 6).mean()), 'dark': float(np.percentile(a[::4, ::4].max(axis=2), 2)) / 255, 'red': rgb[0] - rgb[1] if rgb and m['neutral_frac'] > 0.003 else None, 'blue': rgb[2] - rgb[1] if rgb and m['neutral_frac'] > 0.003 else None})
     mid = lambda k: float(np.median([x[k] for x in rows if x[k] is not None])) if any(x[k] is not None for x in rows) else None
     return {**{k: mid(k) for k in rows[0]}, 'white': max(x['white'] for x in rows), 'sky': max(x['sky'] for x in rows)}
 
@@ -144,7 +154,7 @@ def normal(rows):
     """The middle of the game's clips and how far they usually lie from it."""
     mid = lambda v: float(np.median(v)) if len(v) else None; f = [r['now']['field'] for r in rows if r['now']['field']]
     return {'field': mid(f), 'all': mid([r['now']['all'] for r in rows]), 'white': mid([r['now']['white'] for r in rows]), 'red': mid([r['now']['red'] for r in rows if r['now']['red'] is not None]),
-            'sky': mid([r['now']['sky'] for r in rows]), 'blue': mid([r['now']['blue'] for r in rows if r['now']['blue'] is not None]), 'clips': len(rows), 'usual': mid([abs(math.log2(x / mid(f))) for x in f]) if f else None}
+            'sky': mid([r['now']['sky'] for r in rows]), 'dark': mid([r['now']['dark'] for r in rows]), 'black': mid([r['now']['black'] for r in rows]), 'blue': mid([r['now']['blue'] for r in rows if r['now']['blue'] is not None]), 'clips': len(rows), 'usual': mid([abs(math.log2(x / mid(f))) for x in f]) if f else None}
 
 
 def off(m, n):
@@ -170,7 +180,15 @@ def scan(eye, t, surface, only=None):
 
 
 def check(o):
-    r, p = opened(o.project); t = timeline(p, o.timeline); surface = sports.surface(sports.load(o.sport)); os.makedirs(o.out, exist_ok=True)
+    r, p = opened(o.project); t = timeline(p, o.timeline); surface = sports.surface(sports.load(o.sport)); at = {}; graphs = groups(p)
+    for g in sorted({x['group'] for x in pieces(t)} - {''}):
+        at[g] = place(graphs[g])
+        print(f"{g}: " + {'pre': 'graded in Group Pre-Clip, so a fix comes after the grade', 'post': 'graded in Group Post-Clip, so a fix comes before the grade', 'both': 'nodes in Group Pre-Clip AND Group Post-Clip', 'none': 'no grade in the group yet'}[at[g]])
+        if at[g] == 'both':
+            at[g] = o.grade or sys.exit('fix: ask which of the two is the grade, then say so with --grade pre or --grade post')
+        if at[g] == 'none':
+            sys.exit('fix: grade the game first')
+    os.makedirs(o.out, exist_ok=True)
     with Eye(r, p) as eye:
         rows = scan(eye, t, surface); like = scan(eye, timeline(p, o.like), surface, {x['group'] for x in rows}) if o.like else rows
     usual = {}
@@ -184,7 +202,7 @@ def check(o):
             if x['odd']:
                 print(f"  {x['clip']} {x['a']:.1f}-{x['b']:.1f} s: " + '; '.join(w for _, w in x['odd']) + (' (has nodes of its own, left alone)' if x['own'] else ''))
         print(f"  {sum(not x['odd'] for x in rows if x['group'] == g)} clips look like the others")
-    hrstate._write(os.path.join(o.out, STATE), {'project': o.project, 'timeline': o.timeline, 'sport': o.sport, 'usual': usual, 'clips': rows, 'fixes': {}})
+    hrstate._write(os.path.join(o.out, STATE), {'project': o.project, 'timeline': o.timeline, 'sport': o.sport, 'usual': usual, 'grade': at, 'clips': rows, 'fixes': {}})
 
 
 def cdl(stops, red=0.0, blue=0.0):
@@ -212,10 +230,10 @@ def same(x, y):
     return x['file'] == y['file'] and min(x['b'], y['b']) - max(x['a'], y['a']) > 0.5 * min(x['b'] - x['a'], y['b'] - y['a'])
 
 
-def solve(eye, item, now, n, surface, stops=None):
+def solve(eye, item, now, n, surface, where, stops=None):
     """The fix, and the clip measured with it. The first step is a guess; the next ones use how this clip answered."""
     k = 'field' if now['field'] and n['field'] else 'all'; see = lambda: measured([eye.frame(item, a, True) for a in AT], surface, eye.tmp)
-    fix = {'stops': 0.0}; m = now; tried = [(0.0, math.log2(max(now[k], 0.01)))]
+    fix = {'stops': 0.0}; m = now; most = MOST[where]; step = STEP[where]; tried = [(0.0, math.log2(max(now[k], 0.01)))]
 
     def at(s):
         put(item, {'stops': s}); return {'stops': s}, see()
@@ -227,15 +245,18 @@ def solve(eye, item, now, n, surface, stops=None):
             (s0, l0), slope = tried[-1], 0.5
             if len(tried) > 1 and abs(s0 - tried[-2][0]) > 0.01:
                 slope = float(np.clip((l0 - tried[-2][1]) / (s0 - tried[-2][0]), 0.15, 1.5))
-            s = float(np.clip(s0 + (aim - l0) / slope, -MOST, MOST))
+            s = float(np.clip(s0 + (aim - l0) / slope, -most, most))
             if abs(s - s0) < 0.03:
                 break
             fix, m = at(s); tried.append((s, math.log2(max(m[k] or now[k], 0.01))))
-        while fix['stops'] > 0.05 and (m['white'] > max(now['white'], n['white']) + 1.5 or m['sky'] > max(now['sky'], n['sky']) + 5):
-            fix, m = at(fix['stops'] - 0.1)      # brighter, but not at the price of the whites
-        while now['white'] > n['white'] + WHITE and m['white'] > n['white'] + 1 and fix['stops'] > -MOST:
-            f2, m2 = at(max(-MOST, fix['stops'] - 0.15))          # white shirts burnt out: go on down, as long as the field doesn't get dull
-            if (m2[k] or 0) < 0.8 * n[k]:
+        while fix['stops'] > 0.05 and (m['white'] > max(now['white'], n['white']) + 1.5 or m['sky'] > max(now['sky'], n['sky']) + 5 or m['dark'] > max(now['dark'], n['dark']) + HAZE):
+            fix, m = at(fix['stops'] - step)     # brighter, but not at the price of the whites or the blacks
+        ink = max(now['black'], n['black']) + INK
+        while fix['stops'] < -0.05 and m['black'] > ink:
+            fix, m = at(min(0.0, fix['stops'] + step))
+        while now['white'] > n['white'] + WHITE and m['white'] > n['white'] + 1 and fix['stops'] > -most:
+            f2, m2 = at(max(-most, fix['stops'] - 1.5 * step))          # white shirts burnt out: go on down, as long as the field doesn't get dull or the shadows fill in
+            if (m2[k] or 0) < 0.8 * n[k] or m2['black'] > ink:
                 put(item, fix); break
             fix, m = f2, m2
     for c in ('red', 'blue'):
@@ -259,7 +280,7 @@ def preview(o):
                 print(f"{name}: left alone, " + ('it is not in the timeline any more' if not y else 'it has nodes of its own' if not bare(y['item']) else 'no clips to compare it with')); continue
             now = [eye.frame(y['item'], a) for a in AT]; m0 = measured(now, surface, eye.tmp); own = next((float(v) for k, v in told.items() if k in x['clip']), None)
             try:
-                fix, m1 = solve(eye, y['item'], m0, n, surface, own); then = [eye.frame(y['item'], a) for a in AT]
+                fix, m1 = solve(eye, y['item'], m0, n, surface, d['grade'][x['group']], own); then = [eye.frame(y['item'], a) for a in AT]
             finally:
                 if not bare(y['item']):
                     y['item'].GetNodeGraph().ResetAllGrades()
@@ -268,7 +289,7 @@ def preview(o):
             d['fixes'][name] = {'file': x['file'], 'a': x['a'], 'b': x['b'], 'fix': fix, 'before': m0, 'after': m1}; hrstate._write(f, d)
             k = 'field' if m0['field'] and n['field'] else 'all'; gone = lost(x['file'], [x['a'] + (x['b'] - x['a']) * a for a in AT]) if m1['white'] > n['white'] + 1 else 0
             print(f"{name}: {fix['stops']:+.2f} stops" + ''.join(f', {c} {fix[c]:+.2f}' for c in ('red', 'blue') if c in fix) + f"; {'field' if k == 'field' else 'picture'} {m0[k]:.2f} → {m1[k]:.2f} (usually {n[k]:.2f}), pure white {m0['white']:.1f}% → {m1['white']:.1f}%"
-                  + ('; stopped early, or the whites would go' if fix['stops'] > 0 and m1[k] < n[k] * 0.9 else '') + (f'; {gone:.1f}% is burnt out in the camera and stays white' if gone > 1 else '') + ('; clean again' if bare(y['item']) else '; THE FIX IS STILL IN: use remove'))
+                  + ('; stopped early, or the whites or blacks would suffer' if fix['stops'] > 0 and m1[k] < n[k] * 0.9 else '') + (f'; {gone:.1f}% is burnt out in the camera and stays white' if gone > 1 else '') + ('; clean again' if bare(y['item']) else '; THE FIX IS STILL IN: use remove'))
     print('group grades untouched' if groups(p) == before else 'fix: A GROUP GRADE LOOKS DIFFERENT, check it')
 
 
@@ -302,7 +323,7 @@ def main():
     for n, fn, want in (('check', check, ('timeline', 'out')), ('preview', preview, ('out', 'clips')), ('apply', apply, ('out', 'clips')), ('remove', remove, ('timeline', 'clips'))):
         q = s.add_parser(n); q.set_defaults(fn=fn); q.add_argument('--project', required=True); [q.add_argument('--' + w, required=True) for w in want]
         if n == 'check':
-            q.add_argument('--like'); q.add_argument('--sport', default='soccer')
+            q.add_argument('--like'); q.add_argument('--grade', choices=['pre', 'post']); q.add_argument('--sport', default='soccer')
         if n == 'preview':
             q.add_argument('--stops', action='append', default=[])
         if n == 'apply':

@@ -13,7 +13,8 @@ Flags are left to the person. Timelines are cut from the full originals, not fro
 Bins: 01 GAMES has one per game, with FOOTAGE, MOMENTS and _SEQUENCES in it, so one project can hold a season. Packages over several games
 and recruiting tapes go in 02 PACKAGES. Smart Bins only search the open project, so a player's season needs its games in one project.
 Every clip in a new timeline goes into its game's colour group, named like the game's bin, so one grade covers all of that game's sequences, also in
-packages that mix games. The group starts empty; the person grades it on the Color page (Group Pre-Clip or Group Post-Clip).
+packages that mix games. The group starts empty; the person grades it on the Color page, in Group Pre-Clip, so fixes on
+single clips come after the grade. Group Post-Clip stays empty.
 Safe to repeat, and to add a game to a project that has others: a clip already in the project is used where it is, only what was made here is
 updated, a person's markers, keywords, colours and timelines are left alone, and a timeline name already taken gets " v2".
 Needs Resolve Studio with Preferences > System > General > External scripting set to Local."""

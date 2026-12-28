@@ -1,16 +1,38 @@
 ---
 name: hr-grade
-description: Only for the automatic /highlight-reel route or when the person asks for it by name; never part of /hr-game, where the person grades each game once in its colour group. Highlight reel deliverable stage (Resolve path) — give every clip its own correction (exposure, white balance, saturation only ever reduced) so the whole reel lands on one consistent neutral-standard look, whatever the light was; solved from Resolve's rendered frames with look.py, applied as one CDL node per clip on top of Resolve colour management.
+description: Two jobs. (1) After the person has graded a game in its colour group: check the clips of the timeline about to be exported, list the ones that are too dark or burnt out, show before and after, and fix only the ones they pick, one labelled node per clip. Use for "check my grade", "which clips are off", "fix that dark clip". (2) On the automatic /highlight-reel route: deliverable stage (Resolve path) — give every clip its own correction (exposure, white balance, saturation only ever reduced) so the whole reel lands on one consistent neutral-standard look, whatever the light was; solved from Resolve's rendered frames with look.py, applied as one CDL node per clip on top of Resolve colour management.
 ---
 
 # hr-grade — one consistent look, a correction per clip
 
 $ARGUMENTS
 
-**Not for `/hr-game`.** There the person grades each game once, in its colour group, and no clip gets a correction of its own unless they ask. If the open project has a colour group named after a game, stop and ask before adding any node.
+**Which job?** If the open project has a colour group named after the game (made by `resolve_put.py`), the grade is the person's: do **Clip fixes on top of a person's grade** and nothing else. The numbered steps after it are for the automatic route only.
 
 `S=$(dirname "$(find -L ~/.claude/skills ~/.claude/plugins -name hrstate.py -path '*highlight-reel/scripts/*' 2>/dev/null | head -1)")`. Shared rules: `$S/../reference/quality-bar.md`. Uses the davinci-resolve MCP.
 
+## Clip fixes on top of a person's grade
+Only for a timeline they are about to export, only after they say it is graded, and only when they ask. **Never touch the group's graphs, a clip that has nodes of its own, or a clip they didn't pick.** They must not use Resolve meanwhile; ask them to open the project and say when you are done.
+
+1. **Check** (changes nothing). `--like` takes "normal" from a timeline with more clips of the game; without it the timeline is compared with itself, which needs at least five clips.
+   ```
+   python3 $S/fix.py check --project "<name>" --timeline "<timeline>" --like "<date> <opponent> - All moments - Wide" --out <folder>
+   ```
+   Tell them which clips are off and how. Different isn't wrong: a cloud or a shaded corner of the field is supposed to look darker. Give your opinion, and leave out the ones that look right.
+2. **Preview** the clips worth fixing. The fix goes in, pictures are saved, the fix comes out again.
+   ```
+   python3 $S/fix.py preview --project "<name>" --out <folder> --clips 0123,0145
+   ```
+   LOOK at the pictures at full size: faces, white shirts, grass, sky, and the clips before and after it in the timeline. Too much or too little: run it again with `--stops 0123=-0.4`. Show them before and after.
+3. **Apply** only the clips they pick, after backing the project up (.drp). Name the vertical timeline with `--also`, so both match.
+   ```
+   python3 $S/fix.py apply --project "<name>" --out <folder> --clips 0123 --also "<vertical timeline>"
+   ```
+4. Tell them where it is: Color page, that clip, one node called FIX. They can switch it off there; `fix.py remove` takes it out.
+
+**Where the grade sits matters.** Resolve works through Group Pre-Clip, then the clip, then Group Post-Clip. With the grade in Post-Clip, the fix works before it, on everything the camera recorded. In a test with the same grade in Pre-Clip, the same fix did only about half as much for burnt-out shirts. So leave the grade in Post-Clip, and don't move a grade that is somewhere else: say what it means and let them choose.
+
+## The automatic route
 **Scope: deliverable.** Requires `assemble` done. Item IDs come from `hrstate.py deliv get resolve.items` (skip title/bumper items).
 
 ## The idea
@@ -39,6 +61,8 @@ Nothing special: colour management converts each clip from its own Input Color S
 Every clip converged (or within ±0.015) and the rendered reel's per-play surface luma spread is ≤0.03 with vivid <0.5%.
 
 ## Known gaps
+- Clip fixes were tried on two clips of one sunny game, one camera. The white balance part has not been needed yet, so it is untested. One fix covers the whole clip: it can't follow a cloud passing during it.
+- Resolve's scripting can't label or add a node, so `fix.py` applies `reference/fix.drx`, a grade file holding one node called FIX, and sets its numbers.
 - Exposure is anchored on the playing surface; a reel of close-ups with almost no surface in view falls back to frame median luma, which is less stable.
 - Contrast is left to Resolve's output transform; there is no per-clip contrast match yet.
 - **Backlit skies clip** (1–22% of a frame on a sunny backlit game) although the Log source has headroom (sky ≈0.70 code value): the colour-managed output transform hard-clips above display white. Setting `colorSpaceOutputToneMapping` or `outputDRT` through the API is accepted and read back, but the render is bit-identical — set the output tone mapping in Project Settings → Color Management by hand, or add a highlight roll-off node. Flag it; don't darken the whole clip to save the sky.

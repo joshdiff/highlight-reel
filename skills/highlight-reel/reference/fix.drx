@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--DbAppVer="21.1.1.0010" DbPrjVer="17"-->
+<Gallery::GyStill DbId="f96547c5-e848-409f-acbd-6006feffed31">
+ <FieldsBlob/>
+ <SrcHint/>
+ <SrcType>1</SrcType>
+ <GalleryPath/>
+ <Label>FIX</Label>
+ <RecTC>01:00:00:00</RecTC>
+ <SrcTC>00:00:00:00</SrcTC>
+ <DpxDescriptor>50</DpxDescriptor>
+ <Width>1920</Width>
+ <Height>1080</Height>
+ <BitDepth>10</BitDepth>
+ <PAR>1</PAR>
+ <Endianship>1</Endianship>
+ <CreateTime>2000-01-01T00:00:00.000</CreateTime>
+ <pClipFullVer>
+  <ListMgt::LmVersion DbId="c328701d-44b2-45a7-8f4f-c63f7ee8096c">
+   <FieldsBlob/>
+   <Name/>
+   <HasCorrection>true</HasCorrection>
+   <VerType>0</VerType>
+   <ImplVersion>1</ImplVersion>
+   <IncludedInRecording>true</IncludedInRecording>
+   <FlatPassEnabled>false</FlatPassEnabled>
+   <RGBAOutputEnabled>false</RGBAOutputEnabled>
+   <Body>8128b52ffd60b2006d0800b40c0a8a03080210011a4808800f10b8081d0000803f20801e28f0103538800f40b80848ffffffff0f7a24003a910220be0128b40132034649583801402c4ae7010add010801180132d60112d30108011a0c088580803012050d1a0c0898bfdd8b3d1a0c08999a9de11f8a9e9fa21a0c08a3a4fdfeff0d088b8080b00800001a0a089b8102100212050304050612520c0a0a08818080800c60d696edcb1c4a0e080210501a080802104018022002520e080310401a0818032002580160acadda97391a23380140544a031201061c0050d04367a132c51c9cc664cce85e33101f38183804dcc5dc3023d1e90500c381c3201b18b655706010705c7078cc90651885c281cff40c776ccd503b2863</Body>
+   <UseVersionClipProcParams>true</UseVersionClipProcParams>
+  </ListMgt::LmVersion>
+ </pClipFullVer>
+ <PrimaryCCMode>0</PrimaryCCMode>
+ <TrackThumbnails/>
+ <ReelName/>
+</Gallery::GyStill>

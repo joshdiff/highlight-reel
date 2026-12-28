@@ -6,3 +6,4 @@ _hr/
 *.mov
 *.mp4
 *.drx
+!skills/highlight-reel/reference/fix.drx

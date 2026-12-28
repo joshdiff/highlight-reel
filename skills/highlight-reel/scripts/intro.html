@@ -35,7 +35,7 @@ svg{position:absolute;inset:0;width:100%;height:100%;opacity:.13;fill:none;strok
 .photo.tall .glow{background:radial-gradient(ellipse 620px 620px at 540px 760px,#4d9bf0,#4d9bf000)}
 .photo.tall #photo{top:342px;left:502px}
 .photo.tall .shade{position:absolute;left:0;right:0;bottom:0;height:940px;background:linear-gradient(#00306a00,#00306ae0 22%,#002855 60%)}
-.photo.tall .logos{top:235px;height:270px;gap:350px}
+.photo.tall .logos{top:250px;height:270px;gap:350px}
 .photo.tall .logos canvas{width:250px;height:270px}
 .photo.tall .vs{display:none}
 .photo.tall .words{top:1075px}
@@ -74,7 +74,7 @@ async function trimmed(id, src) {
 
 async function draw() {
   await Promise.all(['800 50px Card', '500 50px Card', '50px Play'].map(f => document.fonts.load(f)));
-  const words = document.getElementById('words'), room = card.tall ? 860 : card.photo ? 940 : 1560;
+  const words = document.getElementById('words'), room = card.tall ? (card.photo ? 820 : 860) : card.photo ? 940 : 1560;
   const add = (cls, ...parts) => {                          // one line, made smaller if it is too long
     const e = document.createElement('div'); e.className = cls; e.append(...parts); words.append(e);
     const size = parseFloat(getComputedStyle(e).fontSize);

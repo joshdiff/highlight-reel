@@ -58,12 +58,12 @@ def ffmpeg(*args):
     subprocess.run(['ffmpeg', '-v', 'error', '-y', *args], check=True)
 
 
-def draw(browser, card, size, out):
+def draw(browser, html, size, out):
     w, h = size
     with tempfile.TemporaryDirectory() as tmp:
         src, shot = os.path.join(tmp, 'card.html'), os.path.join(tmp, 'shot.png')
         with open(src, 'w', encoding='utf-8') as f:
-            f.write(page(card))
+            f.write(html)
         # The window is taller than the card because some versions count their own toolbar in its height.
         subprocess.run([browser, '--headless', '--disable-gpu', '--hide-scrollbars', '--force-device-scale-factor=1',
                         *(['--no-sandbox'] if sys.platform == 'linux' and os.geteuid() == 0 else []),
@@ -100,7 +100,7 @@ def main():
     name = 'intro-' + (hrstate.slug(f'{a.name} {a.play}' + (' photo' if a.photo else '')) or 'card')
     for shape, size in SHAPES.items():
         base = os.path.join(a.out, f'{name}-{shape}')
-        draw(browser, {**card, 'tall': shape == 'vertical'}, size, base + '.png')
+        draw(browser, page({**card, 'tall': shape == 'vertical'}), size, base + '.png')
         clip(base + '.png', base + '.mov', a.fps, a.hold, a.fade)
         print(base + '.mov')
 

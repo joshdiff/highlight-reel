@@ -1,0 +1,57 @@
+<!doctype html><meta charset="utf-8"><title>Cover</title>
+<style>
+@font-face{font-family:Card;font-weight:800;src:url(__FONT_800__)}
+@font-face{font-family:Play;src:url(__FONT_PLAY__)}
+*{box-sizing:border-box;margin:0}
+body{position:relative;overflow:hidden;width:1280px;height:720px;background:#002855;color:#fff;font:800 90px/1 Card,sans-serif;text-transform:uppercase;white-space:nowrap}
+.tint,.shade{position:absolute;inset:0}.bg{position:absolute;max-width:none}
+.tint{background:#0b55b4;mix-blend-mode:color;mask-image:linear-gradient(90deg,#000 44%,transparent 52%)}
+.shade{background:linear-gradient(90deg,#002352fa 0,#00306dfa 43%,#00306d00 53%)}
+.logos,.words{position:absolute;left:40px;width:470px;display:flex;align-items:center;justify-content:center}
+.logos{top:40px;height:160px;gap:44px}.logos img{height:160px;max-width:150px;object-fit:contain;filter:drop-shadow(0 0 2px #fff) drop-shadow(0 0 9px #ffffff66)}
+.mid{text-align:center;font-size:60px;text-shadow:0 4px 24px #001d46}
+.scored .logos{gap:26px}.scored .mid{font-size:112px}
+.final{font-size:34px;letter-spacing:.16em;margin:6px -.16em 0 0;color:#8fd3ff}
+.words{top:222px;bottom:52px;flex-direction:column;justify-content:space-between}
+.who{text-align:center;line-height:.92}.no,.team{color:#8fd3ff}
+.play{font:150px/1 Play;color:#002855;background:#fff;padding:8px 40px 14px;letter-spacing:.04em;transform:skewX(-10deg);box-shadow:0 8px 26px #00183a88}
+.date{font-size:46px;letter-spacing:.03em}
+.tall{width:1080px;height:1920px}
+.tall .tint{mask-image:linear-gradient(transparent 52%,#000 61%)}
+.tall .shade{background:linear-gradient(#002352d8 0,#002352b0 20%,#00235200 31%,#00306d00 51%,#00306df2 60%,#001d46 80%)}
+.tall .logos,.tall .words{left:0;width:100%}
+.tall .logos{top:275px;height:200px;gap:90px}.tall .logos img{height:200px;max-width:190px}.tall .mid{font-size:80px}
+.tall.scored .logos{gap:50px}.tall.scored .mid{font-size:156px}.tall .final{font-size:46px}
+.tall .words{top:1122px;bottom:312px}.tall .who{font-size:98px}.tall .team{font-size:120px}
+.tall .play{font-size:220px;padding:12px 60px 20px}.tall .date{font-size:60px}
+.wide .who br{display:block}.tall .who br{display:none}
+</style>
+<body class="__CLASS__">
+<img class="bg" style="__PLACE__" src="__PICTURE__"><div class="tint"></div><div class="shade"></div>
+<div class="logos"><img class="logo" src="__OURS__"><div class="mid">__MIDDLE__</div><img class="logo" src="__THEIRS__"></div>
+<div class="words"><div class="who">__WHO__</div><div class="play">__PLAY__</div><div class="date">__DATE__</div></div>
+<script>
+// Some logo files have a haze of nearly clear pixels that the glow would turn into a pale box, and empty margins.
+function clean(img) {
+  const c = document.createElement('canvas'), k = 600 / img.naturalHeight;
+  const w = c.width = Math.round(img.naturalWidth * k), h = c.height = 600, g = c.getContext('2d');
+  g.drawImage(img, 0, 0, w, h);
+  const d = g.getImageData(0, 0, w, h); let x0 = w, y0 = h, x1 = 0, y1 = 0;
+  for (let i = 3, p = 0; i < d.data.length; i += 4, p++) {
+    if (d.data[i] < 40) { d.data[i] = 0; continue; }
+    const x = p % w, y = (p - x) / w;
+    x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+  }
+  c.width = x1 - x0 + 1; c.height = y1 - y0 + 1; g.putImageData(d, -x0, -y0);
+  img.src = c.toDataURL();
+}
+addEventListener('load', async () => {
+  document.querySelectorAll('.logo').forEach(clean);
+  await document.fonts.ready;
+  const room = document.body.classList.contains('tall') ? 940 : 470;
+  for (const e of document.querySelectorAll('.who,.play')) {   // a long label or name is made smaller until it fits
+    const size = parseFloat(getComputedStyle(e).fontSize);
+    if (e.offsetWidth > room) e.style.fontSize = Math.floor(size * room / e.offsetWidth) + 'px';
+  }
+});
+</script>

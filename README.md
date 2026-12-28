@@ -68,7 +68,8 @@ python3 moments.py package season --from 2026-08-01
 python3 moments.py package recruiting --player 22        # one player, strongest first, wide only
 python3 resolve_put.py ~/.hr_work/packages/<name>.json --project "<the open Resolve project>"
 ```
-- `resolve_put.py` imports the package's timelines and writes what is known onto the source clips: a marker over each moment, a red one on the key instant (for speed ramps and stills), and keywords such as `Goal`, `#22` and `5 stars` for Smart Bins. Repeating it replaces only its own markers and keywords.
+- `resolve_put.py` imports the package's timelines and gives every moment its own subclip in a `MOMENTS` bin, with keywords such as `Goal`, `#22` and `5 stars` and a colour for the kind of play. The source clips get a marker over each moment and a red one on the key instant (for speed ramps and stills). Repeating it updates only what it made.
+- For a Smart Bin per player, play type and rating, turn on Resolve's automatic Smart Bins for Keywords once (Preferences > User > Editing). They can't be made by script.
 - Tested against a stand-in for Gemini and for Resolve, not the real ones yet.
 - The scan's questions changed, so pressing Start again on a game scanned earlier sends its clips again. `--no-tag` reopens it without sending anything.
 

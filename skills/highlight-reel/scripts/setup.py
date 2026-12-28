@@ -7,8 +7,9 @@ import os, re, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import hrprofile, hrstate
 
-PLAYS = ['goal', 'assist', 'shot', 'save', 'dribble', 'pass', 'cross', 'tackle', 'interception', 'header', 'celebration', 'other']
-HIGHLIGHTS = ['goal', 'assist', 'shot', 'save', 'dribble', 'pass', 'cross', 'tackle', 'interception', 'header']
+PLAYS = ['goal', 'assist', 'shot', 'save', 'dribble', 'pass', 'cross', 'tackle', 'interception', 'header', 'block', 'clearance', 'keeper claim', 'celebration', 'other']
+FIRST_HIGHLIGHTS = ['goal', 'assist', 'shot', 'save', 'dribble', 'pass', 'cross', 'tackle', 'interception', 'header']      # reels made before the list grew
+HIGHLIGHTS = FIRST_HIGHLIGHTS + ['block', 'clearance', 'keeper claim']
 EVERYONE = {'good': HIGHLIGHTS, 'main': ['goal', 'assist', 'save'], 'none': []}     # also tagged for the whole game, whoever makes them
 LOOK = {'hair': 'hair', 'footwear': 'boots', 'build': 'build'}         # profile field → word used for it
 
@@ -69,7 +70,9 @@ def accept(d):
         raise ValueError('Enter the shirt color for this game')
     s = {'kind': kind, 'team': team, 'shirt': shirt, 'plays': plays,
          'everyone': EVERYONE.get(d.get('everyone'), []),
-         **{k: _text(d.get(k)) for k in ('shorts', 'sleeves', 'keeper', 'opponent')}}
+         **{k: _text(d.get(k)) for k in ('shorts', 'sleeves', 'keeper', 'opponent', 'their_keeper')}}
+    if {'save', 'keeper claim'} & {*plays, *s['everyone']} and not s['keeper']:      # without it the model picks a keeper, and it picked the wrong one
+        raise ValueError("Enter your goalkeeper's kit color for this game, so the other keeper's saves aren't counted as yours")
     if kind == 'team':
         if not team:
             raise ValueError('Enter the team name')
@@ -105,8 +108,16 @@ def accept(d):
 def reel_id(s):
     """One folder of choices per reel, so a team reel and a player's reel of the same game stay apart."""
     who = s['player_id'] if s['kind'] == 'player' else 'team-' + s['team_id']
-    plays = 'highlights' if s['plays'] == HIGHLIGHTS else '-'.join(s['plays'])
+    plays = 'highlights' if s['plays'] in (HIGHLIGHTS, FIRST_HIGHLIGHTS) else '-'.join(s['plays'])
     return f'{who}--{plays}'
+
+
+def looks(s):
+    """What singles the player out in the picture, without a name."""
+    kit = (f"{s['shirt']} shirt" if s.get('shirt') else '') + (f", {s['shorts']} shorts" if s.get('shorts') else '')
+    facts = [f"number {s['number']}" if s.get('number') else '', kit, f"{s['sleeves']} undersleeves" if s.get('sleeves') else '',
+             s.get('position') or '', *(f'{w}: {s[k]}' for k, w in LOOK.items() if s.get(k)), s.get('accessories') or '', s.get('other') or '']
+    return '; '.join(f for f in facts if f)
 
 
 def describe(s):
@@ -115,12 +126,12 @@ def describe(s):
     other = f" The opponents wear {s['opponent']}." if s.get('opponent') else ''
     if s.get('keeper'):
         other += f" That side's goalkeeper wears {s['keeper']}."
+    if s.get('their_keeper'):
+        other += f" The opponents' goalkeeper wears {s['their_keeper']}."
     plays, every = ', '.join(s['plays']), s.get('everyone') or []
     if s['kind'] == 'player':
-        facts = [f"number {s['number']}" if s.get('number') else '', kit, f"{s['sleeves']} undersleeves" if s.get('sleeves') else '',
-                 s.get('position') or '', *(f'{w}: {s[k]}' for k, w in LOOK.items() if s.get(k)), s.get('accessories') or '', s.get('other') or '']
         target = 'this player'
-        who = f"The player to look for: {'; '.join(f for f in facts if f)}.{other}"
+        who = f"The player to look for: {looks(s)}.{other}"
         how = ('Identify the player by what you can see (number, kit, hair, boots, build). Teammates wear the same kit, so if the '
                'number is not readable and nothing else singles the player out, answer "unsure" for involved with a low confidence. Do not guess. When something you see rules the player out, '
                'such as another number or different hair, answer "no".')
@@ -145,8 +156,12 @@ def describe(s):
         *(['An assist is the last pass before a goal by the same team.'] if 'assist' in kinds else []),
         *(['A save is a goalkeeper stopping a shot that was on target, not just picking up a loose ball. '
            'Report only saves by the goalkeeper of the side described above, never by the opposing one. If you cannot tell whose goalkeeper it is, report it with team "unsure".'] if 'save' in kinds else []),
+        *(['A block stops a shot or cross with the body. A clearance counts only when it ends real danger near the goal. '
+           'A keeper claim is a goalkeeper catching a cross or taking the ball off an attacker who is through on goal.'] if kinds & {'block', 'clearance', 'keeper claim'} else []),
         'Report a pass only when it opens up a chance; an ordinary pass is not a highlight.',
+        'For others, list teammates who clearly helped make the play (such as the one who passed), with their number if you can read it.',
+        'Be strict with quality: most plays are a 2 or 3, and a game has only a few 5s.',
         'For number, give the shirt number of whoever makes the play only if you can read it at some point in this clip. '
         'Otherwise leave it empty. Never guess it.',
         'For team, "ours" is the side ' + ('the player is on' if s['kind'] == 'player' else 'described above') +
-        '. A goalkeeper wears a different colour from the rest of the side, so go by the goal they defend.'])])
+        '. A goalkeeper wears a different colour from the rest of the side, so go by the kit described above, and by the goal they defend. When a goalkeeper matches neither description, answer "unsure".'])])

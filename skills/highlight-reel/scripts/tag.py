@@ -31,11 +31,12 @@ MAX_BYTES = 14_000_000          # base64 adds a third; keeps a request under the
 PROXY_FPS = 30                  # smooth enough to judge a play by eye; the model samples --fps of it
 FIELDS = ['clip', 'decision', 'visible', 'involved', 'action', 'who', 'team', 'number', 'start', 'end', 'confidence', 'sure', 'evidence']
 
+RESULTS = ['goal', 'on target', 'off target', 'chance created', 'ball won', 'ball kept', 'danger cleared', 'ball lost', 'unclear']
 SCHEMA = {'type': 'object', 'required': ['visible', 'moments'], 'properties': {
     'visible': {'type': 'boolean', 'description': 'the described player or team can be seen at any point'},
     'moments': {'type': 'array', 'description': 'the requested plays, in time order; empty if none',
                 'items': {'type': 'object',
-                          'required': ['involved', 'action', 'team', 'number', 'start', 'end', 'confidence', 'sure', 'evidence'], 'properties': {
+                          'required': ['involved', 'action', 'team', 'number', 'start', 'end', 'confidence', 'sure', 'result', 'key', 'quality', 'others', 'evidence'], 'properties': {
         'involved': {'type': 'string', 'enum': ['yes', 'no', 'unsure']},
         'action': {'type': 'string', 'enum': setup.PLAYS},
         'team': {'type': 'string', 'enum': ['ours', 'opponents', 'unsure'], 'description': 'the side that makes the play'},
@@ -47,6 +48,12 @@ SCHEMA = {'type': 'object', 'required': ['visible', 'moments'], 'properties': {
         'scorer_back': {'type': 'number', 'description': 'goals only: when the scorer is first clearly seen again after that, celebrating'},
         'confidence': {'type': 'number', 'description': '0 to 1: that this is the described player or team doing this'},
         'sure': {'type': 'number', 'description': '0 to 1: that this kind of play really happens, whoever makes it'},
+        'result': {'type': 'string', 'enum': RESULTS, 'description': 'how the play ended'},
+        'key': {'type': 'number', 'description': 'the instant that matters most: the shot, the save, the tackle, the pass being struck'},
+        'quality': {'type': 'integer', 'description': '1 routine, 2 decent, 3 good, 4 very good, 5 one of the best plays of a game'},
+        'others': {'type': 'array', 'description': 'teammates who helped make the play', 'items': {'type': 'object', 'required': ['role', 'number'], 'properties': {
+            'role': {'type': 'string', 'enum': ['passer', 'shooter', 'dribbler', 'defender', 'goalkeeper', 'other']},
+            'number': {'type': 'string', 'description': 'shirt number, empty if you cannot read it'}}}},
         'evidence': {'type': 'string', 'description': 'what identifies the player or team, and the action, one sentence'}}}}}}
 
 PROMPT = "This is {dur:.1f} seconds of a soccer game. "
@@ -75,16 +82,18 @@ def make_proxy(path, t0, dur, fps, out):
     os.replace(part, out)
 
 
-def gemini(proxy, dur, o):
-    """→ (visible, moments, tokens). Every tagger has this signature; moments follow SCHEMA."""
+def video_part(proxy, fps):
     if os.path.getsize(proxy) > MAX_BYTES:
         raise RuntimeError(f'proxy is {os.path.getsize(proxy) / 1e6:.0f} MB, too big for one request: use a smaller --chunk')
-    body = {'contents': [{'parts': [
-                {'inlineData': {'mimeType': 'video/mp4', 'data': base64.b64encode(open(proxy, 'rb').read()).decode()},
-                 'videoMetadata': {'fps': o.fps}},
-                {'text': PROMPT.format(dur=dur) + o.ask}]}],
+    return {'inlineData': {'mimeType': 'video/mp4', 'data': base64.b64encode(open(proxy, 'rb').read()).decode()},
+            'videoMetadata': {'fps': fps}}
+
+
+def ask_gemini(parts, schema, o):
+    """→ (answer following schema, tokens). Retries when the service is busy."""
+    body = {'contents': [{'parts': parts}],
             'generationConfig': {'mediaResolution': f'MEDIA_RESOLUTION_{o.detail.upper()}',
-                                 'responseFormat': {'text': {'mimeType': 'APPLICATION_JSON', 'schema': SCHEMA}}}}
+                                 'responseFormat': {'text': {'mimeType': 'APPLICATION_JSON', 'schema': schema}}}}
     req = urllib.request.Request(f'{API}/models/{o.model}:generateContent', json.dumps(body).encode(),
                                  {'Content-Type': 'application/json', 'x-goog-api-key': o.key})
     for attempt in range(6):
@@ -104,8 +113,13 @@ def gemini(proxy, dur, o):
     text = ''.join(p.get('text', '') for p in parts if not p.get('thought'))
     if not text:
         raise RuntimeError(f'Gemini gave no answer: {json.dumps(d)[:300]}')
-    a = json.loads(text)
-    return bool(a['visible']), a['moments'], (d.get('usageMetadata') or {}).get('totalTokenCount', 0)
+    return json.loads(text), (d.get('usageMetadata') or {}).get('totalTokenCount', 0)
+
+
+def gemini(proxy, dur, o):
+    """→ (visible, moments, tokens). Every tagger has this signature; moments follow SCHEMA."""
+    a, tokens = ask_gemini([video_part(proxy, o.fps), {'text': PROMPT.format(dur=dur) + o.ask}], SCHEMA, o)
+    return bool(a['visible']), a['moments'], tokens
 
 
 def no_model(proxy, dur, o):
@@ -153,6 +167,8 @@ def combine(parts, dur, cutoff, plays=setup.PLAYS):
         for m in found:
             s = min(max(0.0, float(m['start'])), length); e = min(max(s, float(m['end'])), length)
             m = {**m, 'start': round(t0 + s, 2), 'end': round(min(dur, t0 + e), 2)}
+            if m.get('key') is not None:
+                m['key'] = round(min(m['end'], max(m['start'], t0 + float(m['key']))), 2)
             for k in GOAL_EDGES:
                 v = m.pop(k, None)
                 if v is not None and m['action'] == 'goal':

@@ -52,10 +52,29 @@ python3 review.py CLIPS_DIR --tagger none               # only prepare the small
 - Goals come first, then your keeper's saves. A goal the model gives to the opponent right by your own shot is shown too, marked "Check the team". Everything else is saved but doesn't need review.
 - Every goal runs from the assist to about 2 seconds of celebration. If the camera stopped in between, the clip recorded just before or after is joined. A goal with no assist or celebration in view says so, so you can check it.
 - `python3 goals_timeline.py ~/.hr_work/review/<game>/reels/<reel> --name "…"` turns the approved goals into a wide and a vertical draft timeline (FCPXML) that use the original files. The vertical one starts as a centred crop.
+- `python3 closer.py ~/.hr_work/review/<game>/reels/<reel>` takes a second, closer look at every goal, at our shots without a goal beside them, and at plays that are only "possibly" your player. It asks where the ball ended up, who shot and who passed, then reads shirt numbers from full-size cut-outs of the original file. It isn't told the first answer. The review page shows it as "Second look"; plays you already judged keep your answer. `--score` compares both passes with your answers.
 - `python3 soften.py CLIP... --out DIR` writes a copy of each clip's sound with loud screams near the camera lowered. The crowd, whistles and kicks stay, and the originals are not changed.
 - Choices are saved on every click and survive tagging again.
 - "Finish review" writes `picks.json`: the full original clips with suggested trims, in order, plus all approved goals. Only the goals go to Resolve so far.
 - With Gemini, the small copies are sent to Google with their sound. `tag.py` is the tagging step on its own; another model is one more function in its `TAGGERS`. It has only been tested against a stand-in server.
+
+## Moments and packages (experimental)
+Every reviewed game can go into one library of moments: who, what, result, key instant, a 1 to 5 rating, and whether you confirmed it. Videos are then picked from it. It stays in `~/.hr_work/library/moments/`.
+```
+python3 moments.py add ~/.hr_work/review/<game>/reels/<reel>
+python3 moments.py package postgame --game "2026-12-13"
+python3 moments.py package weekend --from 2026-12-12 --to 2026-12-13
+python3 moments.py package season --from 2026-08-01
+python3 moments.py package recruiting --player 22        # one player, strongest first, wide only
+python3 resolve_put.py ~/.hr_work/packages/<name>.json --project "<the open Resolve project>"
+```
+- `resolve_put.py` builds the package's timelines and gives every moment its own subclip, with keywords such as `Goal`, `#22` and `5 stars` and a colour for the kind of play. The source clips get a marker over each moment and a red one on the key instant (for speed ramps and stills). Repeating it updates only what it made.
+- Each game gets its own bin in `01 GAMES` (`FOOTAGE`, `MOMENTS`, `_SEQUENCES`), and packages over several games go in `02 PACKAGES`, so one project can hold a team's season. Smart Bins only search the open project. Every new timeline puts its clips in their game's color group, so you grade a game once and all its sequences follow. Start with an empty project: its frame rate is set to 29.97 with the first timeline and can't be changed after.
+- A goal goes into a package only after you confirmed it on the review page. A play you denied for one reel can still be used in another video and carries the keyword `Denied before`; add `--no-denied` to leave those out. "Assist by" there says who made the last pass.
+- `python3 follow.py <package>.json`, run before `resolve_put.py`, makes the vertical timeline follow the player and the ball. Gemini points at both in still pictures, and the movement becomes a few Inspector keyframes you can edit. Look at the pictures it writes before you trust it. If it followed the wrong player, run it again with `--who 0123="number 8, blue headband, not number 6"`; if the frame leaves the player at the wrong time, give the strike with `--strike 0123=5.7`.
+- For a Smart Bin per player, play type and rating, turn on Resolve's automatic Smart Bins for Keywords once (Preferences > User > Editing). They can't be made by script.
+- On two real games the second look found all ten known goals and cut false ones from seven to two. Shots that go just wide still fool it, which is why goals need your yes. The strike marker was within about 0.2 s on seven of the ten goals.
+- The scan's questions changed, so pressing Start again on a game scanned earlier sends its clips again. `--no-tag` reopens it without sending anything.
 
 ## Player profiles that learn
 Each processed game adds to a player's profile:

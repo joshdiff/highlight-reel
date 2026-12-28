@@ -7,8 +7,9 @@ import os, re, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import hrprofile, hrstate
 
-PLAYS = ['goal', 'assist', 'shot', 'save', 'dribble', 'pass', 'cross', 'tackle', 'interception', 'header', 'celebration', 'other']
-HIGHLIGHTS = ['goal', 'assist', 'shot', 'save', 'dribble', 'pass', 'cross', 'tackle', 'interception', 'header']
+PLAYS = ['goal', 'assist', 'shot', 'save', 'dribble', 'pass', 'cross', 'tackle', 'interception', 'header', 'block', 'clearance', 'keeper claim', 'celebration', 'other']
+FIRST_HIGHLIGHTS = ['goal', 'assist', 'shot', 'save', 'dribble', 'pass', 'cross', 'tackle', 'interception', 'header']      # reels made before the list grew
+HIGHLIGHTS = FIRST_HIGHLIGHTS + ['block', 'clearance', 'keeper claim']
 EVERYONE = {'good': HIGHLIGHTS, 'main': ['goal', 'assist', 'save'], 'none': []}     # also tagged for the whole game, whoever makes them
 LOOK = {'hair': 'hair', 'footwear': 'boots', 'build': 'build'}         # profile field → word used for it
 
@@ -105,7 +106,7 @@ def accept(d):
 def reel_id(s):
     """One folder of choices per reel, so a team reel and a player's reel of the same game stay apart."""
     who = s['player_id'] if s['kind'] == 'player' else 'team-' + s['team_id']
-    plays = 'highlights' if s['plays'] == HIGHLIGHTS else '-'.join(s['plays'])
+    plays = 'highlights' if s['plays'] in (HIGHLIGHTS, FIRST_HIGHLIGHTS) else '-'.join(s['plays'])
     return f'{who}--{plays}'
 
 
@@ -145,7 +146,11 @@ def describe(s):
         *(['An assist is the last pass before a goal by the same team.'] if 'assist' in kinds else []),
         *(['A save is a goalkeeper stopping a shot that was on target, not just picking up a loose ball. '
            'Report only saves by the goalkeeper of the side described above, never by the opposing one. If you cannot tell whose goalkeeper it is, report it with team "unsure".'] if 'save' in kinds else []),
+        *(['A block stops a shot or cross with the body. A clearance counts only when it ends real danger near the goal. '
+           'A keeper claim is a goalkeeper catching a cross or taking the ball off an attacker who is through on goal.'] if kinds & {'block', 'clearance', 'keeper claim'} else []),
         'Report a pass only when it opens up a chance; an ordinary pass is not a highlight.',
+        'For others, list teammates who clearly helped make the play (such as the one who passed), with their number if you can read it.',
+        'Be strict with quality: most plays are a 2 or 3, and a game has only a few 5s.',
         'For number, give the shirt number of whoever makes the play only if you can read it at some point in this clip. '
         'Otherwise leave it empty. Never guess it.',
         'For team, "ours" is the side ' + ('the player is on' if s['kind'] == 'player' else 'described above') +

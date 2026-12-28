@@ -52,10 +52,25 @@ python3 review.py CLIPS_DIR --tagger none               # only prepare the small
 - Goals come first, then your keeper's saves. A goal the model gives to the opponent right by your own shot is shown too, marked "Check the team". Everything else is saved but doesn't need review.
 - Every goal runs from the assist to about 2 seconds of celebration. If the camera stopped in between, the clip recorded just before or after is joined. A goal with no assist or celebration in view says so, so you can check it.
 - `python3 goals_timeline.py ~/.hr_work/review/<game>/reels/<reel> --name "…"` turns the approved goals into a wide and a vertical draft timeline (FCPXML) that use the original files. The vertical one starts as a centred crop.
+- `python3 closer.py ~/.hr_work/review/<game>/reels/<reel>` takes a second, closer look at every goal, at our shots without a goal beside them, and at plays that are only "possibly" your player. It asks where the ball ended up, who shot and who passed, then reads shirt numbers from full-size cut-outs of the original file. It isn't told the first answer. The review page shows it as "Second look"; plays you already judged keep your answer. `--score` compares both passes with your answers.
 - `python3 soften.py CLIP... --out DIR` writes a copy of each clip's sound with loud screams near the camera lowered. The crowd, whistles and kicks stay, and the originals are not changed.
 - Choices are saved on every click and survive tagging again.
 - "Finish review" writes `picks.json`: the full original clips with suggested trims, in order, plus all approved goals. Only the goals go to Resolve so far.
 - With Gemini, the small copies are sent to Google with their sound. `tag.py` is the tagging step on its own; another model is one more function in its `TAGGERS`. It has only been tested against a stand-in server.
+
+## Moments and packages (experimental)
+Every reviewed game can go into one library of moments: who, what, result, key instant, a 1 to 5 rating, and whether you confirmed it. Videos are then picked from it. It stays in `~/.hr_work/library/moments/`.
+```
+python3 moments.py add ~/.hr_work/review/<game>/reels/<reel>
+python3 moments.py package postgame --game "2026-12-13"
+python3 moments.py package weekend --from 2026-12-12 --to 2026-12-13
+python3 moments.py package season --from 2026-08-01
+python3 moments.py package recruiting --player 22        # one player, strongest first, wide only
+python3 resolve_put.py ~/.hr_work/packages/<name>.json --project "<the open Resolve project>"
+```
+- `resolve_put.py` imports the package's timelines and writes what is known onto the source clips: a marker over each moment, a red one on the key instant (for speed ramps and stills), and keywords such as `Goal`, `#22` and `5 stars` for Smart Bins. Repeating it replaces only its own markers and keywords.
+- Tested against a stand-in for Gemini and for Resolve, not the real ones yet.
+- The scan's questions changed, so pressing Start again on a game scanned earlier sends its clips again. `--no-tag` reopens it without sending anything.
 
 ## Player profiles that learn
 Each processed game adds to a player's profile:

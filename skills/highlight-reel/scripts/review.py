@@ -89,7 +89,7 @@ class Review:
 
     def plays(self):
         tags = hrstate._read(os.path.join(self.out, 'tags.json'), {})
-        chosen = self.mine['plays']; out = {}
+        chosen = self.mine['plays']; out = {}; second = hrstate._read(os.path.join(self.out, 'closer.json'), {})
         chosen = {pid: p for pid, p in chosen.items() if checked(p)}
         for pid, p in chosen.items():
             t = tags.get(p['clip'], {})
@@ -110,7 +110,11 @@ class Review:
                             'action': m['action'] or 'other', 'tagger': t['tagger'], 'visible': t['visible'],
                             'involved': m['involved'], 'model_action': m['action'], 'model': m['decision'], 'confidence': m['confidence'],
                             'evidence': m['evidence'], 'decision': None, 'team': m.get('team', 'unsure'),
-                            'number': m.get('number') or '', 'sure': m.get('sure'), **({k: m.get(k) for k in tag.GOAL_EDGES} if 'recorded' in t and m['action'] == 'goal' else {}), 'who': m.get('who', 'other'), 'tag': None}
+                            'number': m.get('number') or '', 'sure': m.get('sure'), **({k: m.get(k) for k in tag.GOAL_EDGES} if 'recorded' in t and m['action'] == 'goal' else {}), 'who': m.get('who', 'other'), 'tag': None,
+                            **{k: m.get(k) for k in ('result', 'key', 'quality', 'others')}}
+        for pid, p in out.items():
+            p['second'] = second.get(pid)
+        self._second(out, chosen)
         for p in out.values():
             if p.get('who_set'):                     # the person said who it is, which outranks the model
                 p['who'] = p['who_set']
@@ -127,6 +131,32 @@ class Review:
             if p['action'] == 'goal':
                 p['parts'], p['missing'] = goal_parts(p, tags)
         return out
+
+    def _second(self, out, chosen):
+        """What the second look (closer.py) found, for plays the person hasn't answered. Nothing is hidden: a goal it doubts
+        stays in the list with its reason, and a shot it saw go in moves to the goals."""
+        import closer
+        for pid, p in out.items():
+            x = p['second']
+            if not x or pid in chosen:
+                continue
+            goal = x['outcome'] == 'goal'
+            if goal and p['action'] == 'shot':
+                p['action'] = 'goal'; p['assist_start'] = p['in_net'] = p['scorer_back'] = None
+            if p['action'] != 'goal' or not goal:
+                continue
+            if x['team'] != 'unsure':
+                p['team'] = x['team']
+            number, role = closer.reads(x, self.setup)
+            p['number'] = number or p['number']
+            if self.setup.get('kind') == 'player' and p['team'] == 'ours':
+                p['who'] = 'player' if role else 'maybe' if 'unsure' in (x['striker_is_player'], x['passer_is_player']) else 'other'; p['role'] = role
+                p['model'] = {'player': 'keep', 'maybe': 'review'}.get(p['who'], 'drop')
+            edges = {k: x[v] for k, v in (('assist_start', 'pass_start'), ('in_net', 'in_net'), ('scorer_back', 'scorer_back')) if x[v] is not None}
+            whole = {k: v for k, v in {**p, **edges}.items() if v is not None}; tag.whole_goal(whole, [])
+            p.update(edges, start=whole['start'], end=min(p['duration'], max(whole['end'], whole['start'] + MIN_S)))
+            if x['contact'] is not None:
+                p['key'] = x['contact']
 
     def goals(self, plays):
         """Our approved goals in game order: the video made for every game. No length limit, so no goal is dropped.

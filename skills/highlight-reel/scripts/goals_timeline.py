@@ -64,10 +64,11 @@ def build(goals, name, asp, framing=()):
             track = [{'t': k['t'], 'pan': max(-most, min(most, (0.5 - k['x']) * wide)), 'tilt': 0, 'zoom': fill} for k in track]
             t0, t1 = float(a), float(a + dur)
             keys = [te.key_at(track, t0), *(k for k in track if t0 < k['t'] < t1), te.key_at(track, t1)]
-        mark = 'Goal' + (f" #{g['number']}" if g.get('number') else '') + (' +' if g['more'] else '')
+        mark = g.get('mark') or 'Goal' + (f" #{g['number']}" if g.get('number') else '') + (' +' if g['more'] else '')
+        note = f" note={quoteattr(g['note'])}" if g.get('note') else ''
         spine.append(f'<asset-clip ref="{aid}" name={quoteattr(g["clip"])} offset="{te.rt(offset)}" start="{at}" '
                      f'duration="{te.rt(dur)}" format="{fid}" tcFormat="NDF"><marker start="{at}" duration="1001/30000s" '
-                     f'value={quoteattr(mark)}/>{te.transform_xml(keys, m["start"], TH)}</asset-clip>')
+                     f'value={quoteattr(mark)}{note}/>{te.transform_xml(keys, m["start"], TH)}</asset-clip>')
         offset += dur
     return ('<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE fcpxml>\n<fcpxml version="1.10">'
             f'<resources>{"".join(res)}</resources><library><event name={quoteattr(name)}><project name={quoteattr(name)}>'

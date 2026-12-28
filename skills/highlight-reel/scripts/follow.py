@@ -3,7 +3,7 @@
 Usage: python3 follow.py PACKAGE.json [--fps 5] [--model gemini-3.8-flash] [--detail medium|high] [--dry]
                          [--who CLIP="TEXT"] [--strike CLIP=SECONDS]
   PACKAGE.json  from moments.py; its vertical timeline is rewritten with the framing, and resolve_put.py then uses it
-  --who         who to follow in that clip, when it followed the wrong one: "number 14, blonde ponytail, not number 20"
+  --who         who to follow in that clip, when it followed the wrong one: "number 8, blue headband, not number 6"
   --strike      when the ball is struck, in seconds of the clip, when the frame leaves the player too early or late
 
 Gemini gets still pictures of each piece (--fps a second, twice as many around the strike) and points at the ball and at the player.

@@ -1,7 +1,7 @@
 """The cover of a video: a real picture from the game with the matchup beside it, wide for YouTube and vertical for Instagram.
 
-    python3 cover.py --picture <still.png> --wide 40,422,1410 --vertical 575,60,870 --ours fc-stars --theirs fsa-fc \\
-        --score 7-0 --play Goals --team "Club name" --date 2026-12-12 --out <folder>
+    python3 cover.py --picture <still.png> --wide 40,422,1410 --vertical 575,60,870 --ours riverside --theirs lakeside \\
+        --score 7-0 --play Goals --team "Club name" --date 2026-01-31 --out <folder>
     python3 cover.py ... --play Goal --name "Full Name" --number 22      # one player's video
 
 --wide and --vertical are the part of the picture to show, as left,top,width in its own pixels; the height follows. The words

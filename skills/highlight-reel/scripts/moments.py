@@ -1,6 +1,6 @@
 """The moment library: who did what, when and how good it was, for every game. Videos are packages picked from it.
 
-Usage: python3 moments.py add REEL_DIR [--game "2026-12-13 vs Scorpions"]
+Usage: python3 moments.py add REEL_DIR [--game "2026-01-31 vs Lakeside"]
        python3 moments.py list [--game TEXT] [--from DATE] [--to DATE] [--player NUMBER|NAME] [--type goal,save] [--min 1-5]
        python3 moments.py package postgame|weekend|season|recruiting [the filters above] [--seconds N] [--name NAME] [--out DIR] [--checked] [--no-denied]
        python3 moments.py package pick [filters]       every match, for choosing from by hand
@@ -202,7 +202,7 @@ def package(kind, picked, name, out, player=None):
 
 
 def title(kind, picked, player):
-    """'2026-12-13 Scorpions - Postgame', '2026-12-12 Weekend - Highlights', '2026-27 Season - #22 Recruiting'. The shape is added at the end."""
+    """'2026-01-31 Lakeside - Postgame', '2026-01-31 Weekend - Highlights', '2025-26 Season - #8 Recruiting'. The shape is added at the end."""
     games = sorted({m['game'] for m in picked}); first = games[0][:10]; year = int(first[:4]) - (first[5:7] < '08')      # a season starts in August
     when = f'{year}-{(year + 1) % 100:02d} Season' if kind in ('season', 'recruiting') else re.sub(r'^(\S+) vs\.? ', r'\1 ', games[0]) if len(games) == 1 else f'{first} Weekend' if kind == 'weekend' else first
     what = {'postgame': 'Postgame', 'recruiting': 'Recruiting', 'pick': 'All moments'}.get(kind, 'Highlights')

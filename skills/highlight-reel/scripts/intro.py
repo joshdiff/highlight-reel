@@ -1,6 +1,6 @@
 """The opening card of every video: both teams' logos on blue, the player, the kind of play and the date, in wide and vertical.
 
-    python3 intro.py --ours fc-stars --theirs fsa-fc --play Goals --date 2026-12-12 --out <folder>
+    python3 intro.py --ours riverside --theirs lakeside --play Goals --date 2026-01-31 --out <folder>
     python3 intro.py ... --play Goal --name "Full Name" --number 22      # long names shrink to fit one line
     python3 intro.py ... --photo <cutout.png>      # the player beside the title
 

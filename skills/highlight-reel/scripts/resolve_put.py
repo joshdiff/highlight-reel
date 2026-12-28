@@ -76,8 +76,9 @@ def wanted(d, info=te.media_info):
                      *(f"#{p['number']}" for p in m['people'] if p['number'] and m['team'] == 'ours'), *(p['name'] for p in m['people'] if p['name']),
                      *(['Opponents'] if m['team'] == 'opponents' else [])]
             last = max(0, int(float(info(x['path'])['duration']) * fps) - 1)
+            step = max(1, round(fps / 29.97)); a = max(0, round((x['start'] - HANDLE_S) * fps))      # an odd first frame sits half a timeline frame off
             c['subclips'].append({'id': m['id'] + (f'+{i}' if i else ''), 'name': f"{moments.label(m)}{' +' if i else ''} - {os.path.splitext(x['clip'])[0]}",
-                                  'from': max(0, round((x['start'] - HANDLE_S) * fps)), 'to': min(last, round((x['end'] + HANDLE_S) * fps)),
+                                  'play': [round(x['start'] * fps), min(last, round(x['end'] * fps))], 'from': a - a % step, 'to': min(last, round((x['end'] + HANDLE_S) * fps)),
                                   'colour': COLOUR.get(m['type'], 'Blue'), 'note': moments.note(m), 'keywords': list(dict.fromkeys(words))})
     return out
 
@@ -104,7 +105,8 @@ split = lambda x: [k.strip() for k in (x or '').split(',') if k.strip()]
 def subclip(storage, path, x, have):
     """Make or update one moment's subclip in the current bin → what Resolve refused."""
     stamp = f"{x['id']}|{x['from']}|{x['to']}"; item = have.get(x['id'])
-    if item and item.GetThirdPartyMetadata(MOMENT) != stamp:         # the person moved its edges: it may be in use, so it isn't deleted
+    a, b = map(int, item.GetThirdPartyMetadata(MOMENT).split('|')[1:3]) if item else (0, 0)
+    if item and not (a <= x['play'][0] and b >= x['play'][1]):       # it no longer holds the whole play. It may be in use, so it isn't deleted
         item.SetMetadata('Keywords', 'Replaced'); item.SetThirdPartyMetadata(MOMENT, 'replaced'); item = None
     if not item:
         made = storage.AddItemListToMediaPool([{'media': path, 'startFrame': x['from'], 'endFrame': x['to']}])

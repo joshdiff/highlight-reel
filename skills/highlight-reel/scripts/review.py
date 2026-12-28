@@ -93,7 +93,8 @@ class Review:
         chosen = {pid: p for pid, p in chosen.items() if checked(p)}
         for pid, p in chosen.items():
             t = tags.get(p['clip'], {})
-            out[pid] = {**p, 'duration': t.get('duration', p['duration']), 'proxies': t.get('proxies') or p['proxies']}
+            m = next((m for m in t.get('moments') or [] if m['action'] == p.get('model_action') and abs(m['start'] - p['found'][0]) < 0.05), {})
+            out[pid] = {**{k: m.get(k) for k in ('result', 'key', 'quality', 'others')}, **p, 'duration': t.get('duration', p['duration']), 'proxies': t.get('proxies') or p['proxies']}
         for clip, t in tags.items():
             if not t.get('proxies') or not checked(t):
                 continue

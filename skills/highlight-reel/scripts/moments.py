@@ -2,17 +2,18 @@
 
 Usage: python3 moments.py add REEL_DIR [--game "2026-12-13 vs Scorpions"]
        python3 moments.py list [--game TEXT] [--from DATE] [--to DATE] [--player NUMBER|NAME] [--type goal,save] [--min 1-5]
-       python3 moments.py package postgame|weekend|season|recruiting [the filters above] [--seconds N] [--name NAME] [--out DIR] [--checked]
+       python3 moments.py package postgame|weekend|season|recruiting [the filters above] [--seconds N] [--name NAME] [--out DIR] [--checked] [--no-denied]
        python3 moments.py package pick [filters]       every match, for choosing from by hand
   add        takes a reviewed game (review.py) into the library. Again = replaces that game with its current answers.
              --game defaults to the name of the folder the clips are in; it must start with the date
   --player   number or name; needed for recruiting. Only moments where that player's identity is settled are used
   --checked  only moments a person has confirmed
+  --no-denied  leave out plays that were denied on the review page. A denied goal is never used: that means it wasn't one
 Library: $HR_HOME/library/moments/<game>.json, on this computer only. Packages write <name> wide.fcpxml and
 <name> vertical.fcpxml (originals trimmed in the timeline, never copied) and <name>.json, which resolve_put.py reads.
 
 One moment: type, result, team, people [{role, number, name}], start / key / end, rating 1-5, evidence,
-player_sure (settled, maybe), checked (a person confirmed it), turned_down (a person denied it: in no package but pick), parts (a goal can span two clips)."""
+player_sure (settled, maybe), checked (a person confirmed it), turned_down (denied for that game's reel; still open to other videos unless --no-denied), parts (a goal can span two clips)."""
 import json, os, re, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import closer, goals_timeline, hrstate, review, setup
@@ -59,7 +60,7 @@ def from_review(rv, game):
             if number and any(x['number'] == number for x in people):
                 return
             people.append({'role': role, 'number': number, 'name': known.get(number, '') if ours else ''})
-        is_player = p['who'] == 'player' and s.get('kind') == 'player'
+        is_player = p['who'] == 'player' and s.get('kind') == 'player' and p['decision'] != 'not_player'
         if p['action'] == 'goal':
             told = str(p.get('assist') or ''); involved = is_player and not told and not p.get('role') and p['number'] and p['number'] != mine
             helper = told or (closer.numbers(p['second'], s).get('passer') if p.get('second') and p['second']['outcome'] == 'goal' else '') or next(
@@ -84,7 +85,7 @@ def from_review(rv, game):
                     'rating': 5 if p['decision'] == 'must' else p.get('quality') or USUAL.get(p['action'], 3),
                     'player_sure': {'player': 'settled', 'maybe': 'maybe'}.get(p['who'], '') if s.get('kind') == 'player' else '',
                     'player': mine if s.get('kind') == 'player' and p['who'] in ('player', 'maybe') else '',
-                    'turned_down': p['decision'] in ('denied', 'not_player') and p['tag'] != 'right',
+                    'net': p.get('in_net') if p['action'] == 'goal' else None, 'turned_down': p['decision'] == 'denied' and p['tag'] != 'right',
                     'checked': p['tag'] == 'right' or p['decision'] in review.IN_REEL,
                     'evidence': p['evidence'], 'parts': parts})
     return sorted(out, key=lambda m: (m['recorded'] or 0, m['clip'], m['start']))
@@ -136,7 +137,7 @@ length = lambda m: sum(x['end'] - x['start'] for x in m['parts'])
 
 def choose(kind, found, seconds=None):
     """The moments of a package in running order. A goal needs a person's yes first, because a false one spoils the video. Over the limit, the lowest rated go first; goals never do."""
-    k = PACKAGES[kind]; picked = [m for m in found if k['take'](m) and (kind == 'pick' or not m.get('turned_down') and m['type'] not in STORY and (m['checked'] or m['type'] != 'goal'))]; limit = seconds or k['seconds']
+    k = PACKAGES[kind]; picked = [m for m in found if k['take'](m) and (kind == 'pick' or m['type'] not in STORY and (m['checked'] or m['type'] != 'goal'))]; limit = seconds or k['seconds']
     if limit:
         total = sum(map(length, picked))
         for m in sorted((m for m in picked if m['type'] != 'goal'), key=lambda m: (m['type'] in KEY, m['rating'], m['checked'])):
@@ -157,7 +158,7 @@ def label(m):
 
 
 def note(m):
-    return ' · '.join(x for x in (m['game'], m['result'], f"{m['rating']}/5", 'checked' if m['checked'] else 'you turned it down' if m.get('turned_down') else 'not checked yet',
+    return ' · '.join(x for x in (m['game'], m['result'], f"{m['rating']}/5", 'checked' if m['checked'] else 'denied before' if m.get('turned_down') else 'not checked yet',
                                   'player not certain' if m['player_sure'] == 'maybe' and not m['checked'] else '', m['evidence']) if x)
 
 
@@ -165,14 +166,17 @@ def pieces(picked):
     """Timeline rows. Two moments that overlap in a clip and follow each other become one piece, so nothing plays twice."""
     out = []
     for m in picked:
+        maker = next((x['number'] for x in m['people'] if x['role'] not in ('assist', 'passer', 'involved')), '')
+        beats = lambda x: [{'type': m['type'], 'key': m['key'], 'net': m.get('net'), 'number': maker}] if x['clip'] == m['clip'] else []
         for i, x in enumerate(m['parts']):
             last = out[-1] if out else None
             if last and last['path'] == x['path'] and x['start'] < last['end'] and x['end'] > last['start']:
                 last['start'] = min(last['start'], x['start']); last['end'] = max(last['end'], x['end'])
+                last['beats'] += beats(x)
                 if i == 0:
                     last['mark'] += ' / ' + label(m); last['note'] += '\n' + note(m)
                 continue
-            out.append({**x, 'more': i > 0, 'mark': label(m) + (' +' if i else ''), 'note': note(m)})
+            out.append({**x, 'more': i > 0, 'mark': label(m) + (' +' if i else ''), 'note': note(m), 'beats': beats(x)})
     return out
 
 
@@ -210,6 +214,8 @@ def main(a):
         return print(f"{len(new)} moments ({sum(m['checked'] for m in new)} checked by a person) → {f}\n  " + ', '.join(f'{n} {t}' for t, n in sorted(count.items())))
     kinds = opt('--type'); player = (opt('--player') or '').lstrip('#') or None
     found = find(opt('--game'), opt('--from'), opt('--to'), player, kinds and kinds.split(','), int(opt('--min', 1)), '--checked' in a, a[0] == 'package' and a[1] != 'pick')
+    if '--no-denied' in a:
+        found = [m for m in found if not m.get('turned_down')]
     if a[0] == 'list':
         for m in found:
             print(f"{m['date']} {m['clip']} {m['start']:.1f}-{m['end']:.1f}  {label(m)}  {note(m)}")

@@ -72,7 +72,7 @@ def wanted(d, info=te.media_info):
             put(x['start'], COLOUR.get(m['type'], 'Blue'), moments.label(m) + (' +' if i else ''), moments.note(m), max(1, round((x['end'] - x['start']) * fps)), OURS + m['id'])
             if m['key'] is not None and x['clip'] == m['clip'] and x['start'] < m['key'] <= x['end']:
                 put(m['key'], 'Red', f"{m['type'].capitalize()}: key instant", '', 1, OURS + m['id'] + '#key')
-            words = [m['type'].capitalize(), m['game'], f"{m['rating']} stars", 'Checked' if m['checked'] else 'Turned down' if m.get('turned_down') else 'To check',
+            words = [m['type'].capitalize(), m['game'], f"{m['rating']} stars", 'Checked' if m['checked'] else 'Denied before' if m.get('turned_down') else 'To check',
                      *(f"#{p['number']}" for p in m['people'] if p['number'] and m['team'] == 'ours'), *(p['name'] for p in m['people'] if p['name']),
                      *(['Opponents'] if m['team'] == 'opponents' else [])]
             last = max(0, int(float(info(x['path'])['duration']) * fps) - 1)
@@ -143,6 +143,30 @@ def timeline(p, pool, name, rows, items, asp):
     return t, bad
 
 
+def followed(p, pool, name, f, rows, items, folders, asp):
+    """The vertical timeline with follow.py's keyframes. Only an import can carry those (the API can't write them). It has to link to
+    the clips that are already here; when it doesn't, it is taken out again and → (None, why)."""
+    W, H = te.OUT_SIZES[asp]; every = lambda: {i.GetUniqueId(): i for i in clips(pool.GetRootFolder())}; before = every(); ours = {items[r['path']].GetUniqueId() for r in rows}
+    t = pool.ImportTimelineFromFile(f, {'timelineName': name, 'importSourceClips': False, 'sourceClipsFolders': folders}); why = 'not imported'
+    if t:
+        for k, v in (('useCustomSettings', '1'), ('timelineResolutionWidth', str(W)), ('timelineResolutionHeight', str(H))):
+            t.SetSetting(k, v)
+        got = t.GetItemListInTrack('video', 1) or []; linked = [i.GetMediaPoolItem() for i in got]
+        why = f'{len(got)} of {len(rows)} pieces came in' if len(got) != len(rows) else 'not linked to the clips in the project' if not all(
+            m and m.GetUniqueId() in ours for m in linked) else 'wrong size' if (str(t.GetSetting('timelineResolutionWidth')), str(t.GetSetting('timelineResolutionHeight'))) != (str(W), str(H)) \
+            else 'wrong frame rate' if not str(t.GetSetting('timelineFrameRate')).startswith('29.97') else ''
+    if why:
+        if t:
+            pool.DeleteTimelines([t])
+        extra = [i for k, i in every().items() if k not in before]
+        if extra:
+            pool.DeleteClips(extra)              # only what this import brought in
+        return None, why
+    for i, r in zip(got, rows):
+        t.AddMarker(i.GetStart() - t.GetStartFrame(), COLOUR.get(r['mark'].split(' ')[0].lower(), 'Blue'), r['mark'], r['note'], 1, OURS + 'timeline')
+    return t, ''
+
+
 def put(resolve, d, project):
     p = resolve.GetProjectManager().GetCurrentProject()
     if not p or p.GetName() != project:
@@ -191,7 +215,13 @@ def put(resolve, d, project):
         free, n = name, 2
         while free in taken:
             free = f'{name} v{n}'; n += 1
-        t, refused = timeline(p, pool, free, rows, known, SHAPES[name.rsplit(' ', 1)[-1].lower()]); bad += refused
+        asp = SHAPES[name.rsplit(' ', 1)[-1].lower()]; t = None
+        if asp == '9:16' and len(rows) == len(d['rows']) and any(r.get('keys') for r in rows):
+            t, why = followed(p, pool, free, d['timelines'][name], rows, known, [b for g in games for b in [folder(pool, 'FOOTAGE', folder(pool, g, folder(pool, '01 GAMES', root)))]], asp)
+            if not t:
+                bad.append(f'{free}: the framing that follows the play did not come in ({why}), so this one is a centred crop')
+        if not t:
+            t, refused = timeline(p, pool, free, rows, known, asp); bad += refused
         if t:
             made.append(free); taken.add(free)
     pool.SetCurrentFolder(was)

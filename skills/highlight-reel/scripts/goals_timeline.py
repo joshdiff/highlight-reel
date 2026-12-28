@@ -64,6 +64,8 @@ def build(goals, name, asp, framing=()):
             track = [{'t': k['t'], 'pan': max(-most, min(most, (0.5 - k['x']) * wide)), 'tilt': 0, 'zoom': fill} for k in track]
             t0, t1 = float(a), float(a + dur)
             keys = [te.key_at(track, t0), *(k for k in track if t0 < k['t'] < t1), te.key_at(track, t1)]
+        if g.get('keys') and TW < TH:
+            keys = g['keys']                         # follow.py's
         mark = g.get('mark') or 'Goal' + (f" #{g['number']}" if g.get('number') else '') + (' +' if g['more'] else '')
         note = f" note={quoteattr(g['note'])}" if g.get('note') else ''
         spine.append(f'<asset-clip ref="{aid}" name={quoteattr(g["clip"])} offset="{te.rt(offset)}" start="{at}" '

@@ -401,16 +401,18 @@ def encoding_of(clip=None):
 def team_hsv(clip=None, team=None):
     """OpenCV HSV (H 0-180) range of a team's shirt FOR THIS CLIP'S ENCODING. team = team_id or side;
     default = the current target's team, else home. Order: game calibration.team_hsv.<side>.<enc>,
-    else the team profile's kits.<kit>.hsv.<enc>, else the built-in default."""
+    else the team profile's kits.<kit>.hsv.<enc>, else the built-in default. A clip can name its own kit (media.clips.<clip>.kit);
+    the game's calibration only holds for the game's kit."""
     if team is None:
         tj = _read(os.path.join(game_dir(), 'targets', current().get('target') or '-', 'find.json'), {})
         team = tj.get('side') or 'home'
     side, t = team_key(team)
     enc = encoding_of(clip)
-    h = (get(f'calibration.team_hsv.{side}') or {}).get(enc)
+    kit = (clip and get(f'media.clips.{clip}.kit')) or t.get('kit', 'home')      # a season mixes home and away kits
+    h = (get(f'calibration.team_hsv.{side}') or {}).get(enc) if kit == t.get('kit', 'home') else None
     if not h and t.get('team_id'):
         import hrprofile
-        h = hrprofile.kit_hsv(t['team_id'], t.get('kit', 'home'), enc)
+        h = hrprofile.kit_hsv(t['team_id'], kit, enc)
     if h:
         return tuple(h['lo']), tuple(h['hi'])
     if (side, enc) not in _warned:
@@ -542,9 +544,9 @@ def main(a):
         kind, name = a[1], a[2]
         if kind in ('game', 'session'):
             reg = _read(REGISTRY, {}).get(kind + 's', {})
-            hit = name if os.path.isdir(name) else next((v for k, v in reg.items() if name.lower() in k.lower()), None)
+            hit = name if os.path.isdir(name) else next((v for k, v in reg.items() if name.lower() in k.lower() and os.path.isdir(v)), None)
             if not hit:
-                sys.exit(f'no {kind} matching {name!r}; known: {list(reg)}')
+                sys.exit(f'no {kind} matching {name!r}; known: {[k for k, v in reg.items() if os.path.isdir(v)]}')
             _set_current(**{kind: hit}, **({'target': None, 'deliv': None} if kind == 'game' else {}))
             print(hit)
         elif kind == 'target':

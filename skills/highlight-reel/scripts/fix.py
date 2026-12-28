@@ -280,7 +280,7 @@ def preview(o):
                 print(f"{name}: left alone, " + ('it is not in the timeline any more' if not y else 'it has nodes of its own' if not bare(y['item']) else 'no clips to compare it with')); continue
             now = [eye.frame(y['item'], a) for a in AT]; m0 = measured(now, surface, eye.tmp); own = next((float(v) for k, v in told.items() if k in x['clip']), None)
             try:
-                fix, m1 = solve(eye, y['item'], m0, n, surface, d['grade'][x['group']], own); then = [eye.frame(y['item'], a) for a in AT]
+                fix, m1 = solve(eye, y['item'], m0, n, surface, d['grade'].get(x['group'], 'post'), own); then = [eye.frame(y['item'], a) for a in AT]
             finally:
                 if not bare(y['item']):
                     y['item'].GetNodeGraph().ResetAllGrades()
